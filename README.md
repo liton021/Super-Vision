@@ -1,0 +1,25 @@
+# Super Vision
+
+Super Vision is a native Android AI assistant built with Kotlin and Jetpack Compose. The initial app supports direct chat with OpenAI, Anthropic, and Google Gemini using a key supplied by the user.
+
+## Current app slice
+
+- Aurora Intelligence light and dark themes
+- Assistant chat with provider and model selection
+- API keys encrypted at rest with Android Keystore
+- Skills that seed editable prompts for writing, research, planning, explanations, and brainstorming
+- Provider requests sent from the device directly to the selected provider
+
+The skills are prompt starters in this first slice. App integrations and agent tool execution are not implemented yet.
+
+## Build
+
+Pushes and pull requests targeting `main` run the Android build workflow on GitHub Actions. The workflow uses the runner's Android SDK platform 35 and publishes the debug APK as the `super-vision-debug-apk` artifact. You can also start a build from the Actions tab with **Android build**.
+
+For a local build, use JDK 17, install Android SDK platform 35, then run:
+
+```sh
+./gradlew :app:assembleDebug
+```
+
+The generated APK is at `app/build/outputs/apk/debug/app-debug.apk`.
