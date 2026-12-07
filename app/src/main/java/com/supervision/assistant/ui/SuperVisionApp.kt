@@ -1,14 +1,26 @@
 package com.supervision.assistant.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,14 +28,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.supervision.assistant.data.AiProvider
 import com.supervision.assistant.data.ChatMessage
 import com.supervision.assistant.data.EncryptedApiKeyStore
 import com.supervision.assistant.data.MessageRole
+import com.supervision.assistant.data.ModelChoice
 import com.supervision.assistant.data.ProviderChatClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -53,6 +69,14 @@ fun SuperVisionApp() {
     var draft by rememberSaveable { mutableStateOf("") }
     var messages by remember { mutableStateOf(emptyList<ChatMessage>()) }
     var isSending by remember { mutableStateOf(false) }
+
+    val availableModels = remember(selectedProvider, modelName) {
+        AiProvider.entries.flatMap { provider ->
+            (listOf(apiKeyStore.getModel(provider)) + provider.suggestedModels)
+                .distinct()
+                .map { model -> ModelChoice(provider, model) }
+        }
+    }
 
     fun sendPrompt(prompt: String) {
         val cleanPrompt = prompt.trim()
@@ -108,44 +132,40 @@ fun SuperVisionApp() {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = destination == AppDestination.ASSISTANT,
-                    onClick = { destination = AppDestination.ASSISTANT },
-                    icon = { Icon(Icons.Filled.ChatBubbleOutline, contentDescription = null) },
-                    label = { Text("Assistant") }
-                )
-                NavigationBarItem(
-                    selected = destination == AppDestination.SKILLS,
-                    onClick = { destination = AppDestination.SKILLS },
-                    icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null) },
-                    label = { Text("Skills") }
-                )
-                NavigationBarItem(
-                    selected = destination == AppDestination.SETTINGS,
-                    onClick = { destination = AppDestination.SETTINGS },
-                    icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
-                    label = { Text("Settings") }
-                )
-            }
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            AppTopBar(
+                destination = destination,
+                hasMessages = messages.isNotEmpty(),
+                isSending = isSending,
+                onNavigate = { destination = it },
+                onNewConversation = {
+                    if (!isSending) {
+                        messages = emptyList()
+                        draft = ""
+                    }
+                }
+            )
         }
     ) { contentPadding ->
         when (destination) {
             AppDestination.ASSISTANT -> AssistantScreen(
                 provider = selectedProvider,
                 modelName = modelName,
+                models = availableModels,
                 hasApiKey = hasApiKey,
                 messages = messages,
                 draft = draft,
                 isSending = isSending,
                 onDraftChange = { draft = it },
+                onModelSelected = { choice ->
+                    selectedProvider = choice.provider
+                    apiKeyStore.saveSelectedProvider(choice.provider)
+                    modelName = choice.model
+                    apiKeyStore.saveModel(choice.provider, choice.model)
+                },
                 onOpenSettings = { destination = AppDestination.SETTINGS },
                 onOpenSkills = { destination = AppDestination.SKILLS },
-                onNewConversation = {
-                    if (!isSending) messages = emptyList()
-                    if (!isSending) draft = ""
-                },
                 onSend = { sendPrompt(draft) },
                 contentPadding = contentPadding
             )
@@ -166,8 +186,13 @@ fun SuperVisionApp() {
                 onProviderSelected = { provider ->
                     selectedProvider = provider
                     apiKeyStore.saveSelectedProvider(provider)
+                    modelName = apiKeyStore.getModel(provider)
                 },
                 onModelChanged = { model ->
+                    modelName = model
+                    apiKeyStore.saveModel(selectedProvider, model)
+                },
+                onUseSuggestedModel = { model ->
                     modelName = model
                     apiKeyStore.saveModel(selectedProvider, model)
                 },
@@ -197,5 +222,92 @@ fun SuperVisionApp() {
                 }
             )
         }
+    }
+}
+
+@Composable
+private fun AppTopBar(
+    destination: AppDestination,
+    hasMessages: Boolean,
+    isSending: Boolean,
+    onNavigate: (AppDestination) -> Unit,
+    onNewConversation: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .padding(start = 20.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = { onNavigate(AppDestination.ASSISTANT) }) {
+            BrandMark()
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = "Super Vision",
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (destination == AppDestination.ASSISTANT && hasMessages) {
+            IconButton(onClick = onNewConversation, enabled = !isSending) {
+                Icon(Icons.Filled.Add, contentDescription = "New conversation")
+            }
+        }
+        TopBarAction(
+            destination = AppDestination.SKILLS,
+            current = destination,
+            icon = Icons.Filled.AutoAwesome,
+            label = "Skills",
+            onNavigate = onNavigate
+        )
+        TopBarAction(
+            destination = AppDestination.SETTINGS,
+            current = destination,
+            icon = Icons.Filled.Settings,
+            label = "Settings",
+            onNavigate = onNavigate
+        )
+    }
+}
+
+@Composable
+private fun TopBarAction(
+    destination: AppDestination,
+    current: AppDestination,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onNavigate: (AppDestination) -> Unit
+) {
+    val selected = destination == current
+    IconButton(
+        onClick = { onNavigate(destination) },
+        modifier = Modifier
+            .padding(start = 2.dp)
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(
+                if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    androidx.compose.ui.graphics.Color.Transparent
+                }
+            )
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (selected) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.size(21.dp)
+        )
     }
 }

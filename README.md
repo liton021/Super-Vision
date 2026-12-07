@@ -5,7 +5,8 @@ Super Vision is a native Android AI assistant built with Kotlin and Jetpack Comp
 ## Current app slice
 
 - Aurora Intelligence light and dark themes
-- Assistant chat with provider and model selection
+- Assistant chat with a bottom composer that includes provider/model selection and send controls
+- Assistant, Skills, and Settings navigation in the top bar
 - API keys encrypted at rest with Android Keystore
 - Skills that seed editable prompts for writing, research, planning, explanations, and brainstorming
 - Provider requests sent from the device directly to the selected provider

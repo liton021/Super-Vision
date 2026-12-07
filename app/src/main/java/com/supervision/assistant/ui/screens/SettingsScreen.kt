@@ -2,6 +2,7 @@ package com.supervision.assistant.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,18 +10,22 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -54,6 +59,7 @@ fun SettingsScreen(
     hasApiKey: Boolean,
     onProviderSelected: (AiProvider) -> Unit,
     onModelChanged: (String) -> Unit,
+    onUseSuggestedModel: (String) -> Unit,
     onSaveApiKey: (String) -> Boolean,
     onRemoveApiKey: () -> Unit
 ) {
@@ -63,7 +69,8 @@ fun SettingsScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(contentPadding),
+            .padding(contentPadding)
+            .navigationBarsPadding(),
         contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 30.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
@@ -115,6 +122,30 @@ fun SettingsScreen(
                     supportingText = { Text("Default ${provider.defaultModel}. Change this to a model available to your API key.") },
                     shape = RoundedCornerShape(18.dp)
                 )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    provider.suggestedModels.forEach { model ->
+                        AssistChip(
+                            onClick = { onUseSuggestedModel(model) },
+                            label = { Text(model) },
+                            leadingIcon = if (model == modelName) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Filled.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            } else {
+                                null
+                            }
+                        )
+                    }
+                }
             }
         }
 

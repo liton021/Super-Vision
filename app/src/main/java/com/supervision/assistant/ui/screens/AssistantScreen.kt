@@ -9,31 +9,37 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -42,11 +48,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,20 +65,22 @@ import androidx.compose.ui.unit.sp
 import com.supervision.assistant.data.AiProvider
 import com.supervision.assistant.data.ChatMessage
 import com.supervision.assistant.data.MessageRole
+import com.supervision.assistant.data.ModelChoice
 
 @Composable
 fun AssistantScreen(
     modifier: Modifier = Modifier,
     provider: AiProvider,
     modelName: String,
+    models: List<ModelChoice>,
     hasApiKey: Boolean,
     messages: List<ChatMessage>,
     draft: String,
     isSending: Boolean,
     onDraftChange: (String) -> Unit,
+    onModelSelected: (ModelChoice) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSkills: () -> Unit,
-    onNewConversation: () -> Unit,
     onSend: () -> Unit,
     contentPadding: PaddingValues
 ) {
@@ -75,18 +88,8 @@ fun AssistantScreen(
         modifier = modifier
             .fillMaxSize()
             .padding(contentPadding)
-            .imePadding()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        AssistantTopBar(
-            provider = provider,
-            hasApiKey = hasApiKey,
-            hasMessages = messages.isNotEmpty(),
-            isSending = isSending,
-            onOpenSettings = onOpenSettings,
-            onNewConversation = onNewConversation
-        )
-
         if (messages.isEmpty()) {
             LazyColumn(
                 modifier = Modifier.weight(1f),
@@ -95,6 +98,8 @@ fun AssistantScreen(
             ) {
                 item {
                     WelcomeContent(
+                        hasApiKey = hasApiKey,
+                        onOpenSettings = onOpenSettings,
                         onOpenSkills = onOpenSkills,
                         onSelectPrompt = onDraftChange
                     )
@@ -139,75 +144,19 @@ fun AssistantScreen(
             draft = draft,
             provider = provider,
             modelName = modelName,
-            hasApiKey = hasApiKey,
+            models = models,
             isSending = isSending,
             onDraftChange = onDraftChange,
-            onSend = onSend,
-            onOpenSettings = onOpenSettings
+            onModelSelected = onModelSelected,
+            onSend = onSend
         )
     }
 }
 
 @Composable
-private fun AssistantTopBar(
-    provider: AiProvider,
-    hasApiKey: Boolean,
-    hasMessages: Boolean,
-    isSending: Boolean,
-    onOpenSettings: () -> Unit,
-    onNewConversation: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 22.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        BrandMark()
-        Spacer(Modifier.width(11.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "Super Vision",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = "YOUR AI WORKSPACE",
-                style = MaterialTheme.typography.labelSmall,
-                letterSpacing = 1.25.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        if (hasMessages) {
-            IconButton(onClick = onNewConversation, enabled = !isSending) {
-                Icon(Icons.Filled.Add, contentDescription = "New conversation")
-            }
-        }
-        AssistChip(
-            onClick = onOpenSettings,
-            label = {
-                Text(
-                    text = if (hasApiKey) provider.displayName else "Set up AI",
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            leadingIcon = {
-                Icon(
-                    imageVector = if (hasApiKey) Icons.Filled.CheckCircle else Icons.Filled.Settings,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        )
-    }
-}
-
-@Composable
-private fun BrandMark() {
+fun BrandMark(modifier: Modifier = Modifier) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(42.dp)
             .clip(CircleShape)
             .background(
@@ -222,7 +171,7 @@ private fun BrandMark() {
     ) {
         Icon(
             imageVector = Icons.Filled.AutoAwesome,
-            contentDescription = null,
+            contentDescription = "Assistant",
             tint = Color.White,
             modifier = Modifier.size(22.dp)
         )
@@ -231,6 +180,8 @@ private fun BrandMark() {
 
 @Composable
 private fun WelcomeContent(
+    hasApiKey: Boolean,
+    onOpenSettings: () -> Unit,
     onOpenSkills: () -> Unit,
     onSelectPrompt: (String) -> Unit
 ) {
@@ -248,6 +199,41 @@ private fun WelcomeContent(
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+
+        if (!hasApiKey) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenSettings),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Filled.Settings,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Add your API key",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                        Text(
+                            text = "Open Settings to connect OpenAI, Anthropic, or Gemini.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f)
+                        )
+                    }
+                }
+            }
         }
 
         Card(
@@ -371,16 +357,17 @@ private fun PromptComposer(
     draft: String,
     provider: AiProvider,
     modelName: String,
-    hasApiKey: Boolean,
+    models: List<ModelChoice>,
     isSending: Boolean,
     onDraftChange: (String) -> Unit,
-    onSend: () -> Unit,
-    onOpenSettings: () -> Unit
+    onModelSelected: (ModelChoice) -> Unit,
+    onSend: () -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
+            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
@@ -412,15 +399,12 @@ private fun PromptComposer(
                         .padding(start = 5.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (hasApiKey) "${provider.displayName} · $modelName" else "Add an API key to begin",
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable(onClick = onOpenSettings),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    ModelSelector(
+                        provider = provider,
+                        modelName = modelName,
+                        models = models,
+                        onModelSelected = onModelSelected,
+                        modifier = Modifier.weight(1f)
                     )
                     FilledIconButton(
                         onClick = onSend,
@@ -440,12 +424,86 @@ private fun PromptComposer(
                 }
             }
         }
-        Text(
-            text = "AI responses can be inaccurate. Review important details.",
-            modifier = Modifier.align(Alignment.CenterHorizontally),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+    }
+}
+
+@Composable
+private fun ModelSelector(
+    provider: AiProvider,
+    modelName: String,
+    models: List<ModelChoice>,
+    onModelSelected: (ModelChoice) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    Box(modifier = modifier) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(role = Role.Button) { expanded = true }
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${provider.displayName} · $modelName",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Icon(
+                    imageVector = Icons.Filled.ArrowDropDown,
+                    contentDescription = "Select model",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            models.forEach { choice ->
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(choice.model)
+                            Text(
+                                text = choice.provider.displayName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
+                    onClick = {
+                        onModelSelected(choice)
+                        expanded = false
+                    },
+                    trailingIcon = if (choice.provider == provider && choice.model == modelName) {
+                        {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    } else {
+                        null
+                    }
+                )
+            }
+        }
     }
 }
 
