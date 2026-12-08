@@ -10,42 +10,40 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ChatBubbleOutline
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,11 +55,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.supervision.assistant.data.AiProvider
 import com.supervision.assistant.data.ChatMessage
 import com.supervision.assistant.data.MessageRole
@@ -70,20 +67,20 @@ import com.supervision.assistant.data.ModelChoice
 @Composable
 fun AssistantScreen(
     modifier: Modifier = Modifier,
+    greeting: String,
     provider: AiProvider,
     modelName: String,
     models: List<ModelChoice>,
-    hasApiKey: Boolean,
     messages: List<ChatMessage>,
     draft: String,
     isSending: Boolean,
     onDraftChange: (String) -> Unit,
     onModelSelected: (ModelChoice) -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenSkills: () -> Unit,
     onSend: () -> Unit,
     contentPadding: PaddingValues
 ) {
+    var showModelSheet by remember { mutableStateOf(false) }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -91,17 +88,28 @@ fun AssistantScreen(
             .background(MaterialTheme.colorScheme.background)
     ) {
         if (messages.isEmpty()) {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
             ) {
-                item {
-                    WelcomeContent(
-                        hasApiKey = hasApiKey,
-                        onOpenSettings = onOpenSettings,
-                        onOpenSkills = onOpenSkills,
-                        onSelectPrompt = onDraftChange
+                Column(
+                    modifier = Modifier.padding(horizontal = 30.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = greeting,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                    Text(
+                        text = "What's on your vibe right now?",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onBackground
                     )
                 }
             }
@@ -142,22 +150,30 @@ fun AssistantScreen(
 
         PromptComposer(
             draft = draft,
-            provider = provider,
             modelName = modelName,
-            models = models,
             isSending = isSending,
             onDraftChange = onDraftChange,
-            onModelSelected = onModelSelected,
+            onOpenModels = { showModelSheet = true },
             onSend = onSend
+        )
+    }
+
+    if (showModelSheet) {
+        ModelSheet(
+            currentProvider = provider,
+            currentModel = modelName,
+            models = models,
+            onModelSelected = onModelSelected,
+            onDismiss = { showModelSheet = false }
         )
     }
 }
 
 @Composable
-fun BrandMark(modifier: Modifier = Modifier) {
+fun BrandMark(modifier: Modifier = Modifier, size: Dp = 42.dp) {
     Box(
         modifier = modifier
-            .size(42.dp)
+            .size(size)
             .clip(CircleShape)
             .background(
                 Brush.linearGradient(
@@ -171,221 +187,73 @@ fun BrandMark(modifier: Modifier = Modifier) {
     ) {
         Icon(
             imageVector = Icons.Filled.AutoAwesome,
-            contentDescription = "Assistant",
+            contentDescription = null,
             tint = Color.White,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier.size(size * 0.52f)
         )
-    }
-}
-
-@Composable
-private fun WelcomeContent(
-    hasApiKey: Boolean,
-    onOpenSettings: () -> Unit,
-    onOpenSkills: () -> Unit,
-    onSelectPrompt: (String) -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Text(
-                text = "A little help\ngoes a long way.",
-                style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Bold,
-                lineHeight = 39.sp,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            Text(
-                text = "Think it through, make a plan, or get your first draft started.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        if (!hasApiKey) {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onOpenSettings),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Filled.Settings,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Add your API key",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onErrorContainer
-                        )
-                        Text(
-                            text = "Open Settings to connect OpenAI, Anthropic, or Gemini.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f)
-                        )
-                    }
-                }
-            }
-        }
-
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 17.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Filled.AutoAwesome,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-                Spacer(Modifier.width(13.dp))
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
-                        text = "A workspace for your ideas",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    Text(
-                        text = "Your chosen AI provider powers the conversation.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
-                    )
-                }
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "A few places to start",
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                TextButton(onClick = onOpenSkills) {
-                    Text("All skills")
-                }
-            }
-            QuickPromptCard(
-                title = "Write something",
-                subtitle = "Shape a message or first draft",
-                prompt = "Help me write a clear, thoughtful message. Ask me what it is for and who will read it.",
-                icon = Icons.Filled.AutoAwesome,
-                onClick = onSelectPrompt
-            )
-            QuickPromptCard(
-                title = "Explore a question",
-                subtitle = "Break down a topic and what matters",
-                prompt = "Help me explore this question. Start by clarifying what I want to learn, then give me a structured overview and note what I should verify.",
-                icon = Icons.Filled.ChatBubbleOutline,
-                onClick = onSelectPrompt
-            )
-            QuickPromptCard(
-                title = "Make a plan",
-                subtitle = "Turn a goal into practical next steps",
-                prompt = "Help me turn my goal into a practical plan with clear steps, milestones, and a realistic first action.",
-                icon = Icons.Filled.CheckCircle,
-                onClick = onSelectPrompt
-            )
-        }
-    }
-}
-
-@Composable
-private fun QuickPromptCard(
-    title: String,
-    subtitle: String,
-    prompt: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    onClick: (String) -> Unit
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick(prompt) },
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.secondary,
-                modifier = Modifier.size(22.dp)
-            )
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Text("›", color = MaterialTheme.colorScheme.primary, fontSize = 25.sp)
-        }
     }
 }
 
 @Composable
 private fun PromptComposer(
     draft: String,
-    provider: AiProvider,
     modelName: String,
-    models: List<ModelChoice>,
     isSending: Boolean,
     onDraftChange: (String) -> Unit,
-    onModelSelected: (ModelChoice) -> Unit,
+    onOpenModels: () -> Unit,
     onSend: () -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
-            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Surface(
-            shape = RoundedCornerShape(25.dp),
+            shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
-            tonalElevation = 1.dp
+            tonalElevation = 2.dp,
+            border = BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+            )
         ) {
-            Column(modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp)) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                IconButton(
+                    onClick = onOpenModels,
+                    modifier = Modifier
+                        .padding(bottom = 2.dp)
+                        .size(48.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Tune,
+                            contentDescription = "Select model. Current model $modelName",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = draft,
                     onValueChange = onDraftChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("Ask Super Vision anything") },
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 4.dp),
+                    placeholder = { Text("Ask anything") },
                     minLines = 1,
                     maxLines = 4,
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(20.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         unfocusedBorderColor = Color.Transparent,
                         focusedBorderColor = Color.Transparent,
@@ -393,33 +261,26 @@ private fun PromptComposer(
                         focusedContainerColor = Color.Transparent
                     )
                 )
-                Row(
+                FilledIconButton(
+                    onClick = onSend,
+                    enabled = draft.isNotBlank() && !isSending,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 5.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(bottom = 2.dp)
+                        .size(44.dp),
+                    shape = CircleShape
                 ) {
-                    ModelSelector(
-                        provider = provider,
-                        modelName = modelName,
-                        models = models,
-                        onModelSelected = onModelSelected,
-                        modifier = Modifier.weight(1f)
-                    )
-                    FilledIconButton(
-                        onClick = onSend,
-                        enabled = draft.isNotBlank() && !isSending,
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        if (isSending) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
-                        } else {
-                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send message")
-                        }
+                    if (isSending) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Send,
+                            contentDescription = "Send message",
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }
@@ -427,81 +288,98 @@ private fun PromptComposer(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ModelSelector(
-    provider: AiProvider,
-    modelName: String,
+private fun ModelSheet(
+    currentProvider: AiProvider,
+    currentModel: String,
     models: List<ModelChoice>,
     onModelSelected: (ModelChoice) -> Unit,
-    modifier: Modifier = Modifier
+    onDismiss: () -> Unit
 ) {
-    var expanded by remember { mutableStateOf(false) }
-
-    Box(modifier = modifier) {
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(role = Role.Button) { expanded = true }
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 18.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Text(
+                text = "Choose a model",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Pick a provider and model for this chat.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            LazyColumn(
+                modifier = Modifier.heightIn(max = 440.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                contentPadding = PaddingValues(bottom = 8.dp)
             ) {
-                Text(
-                    text = "${provider.displayName} · $modelName",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                Icon(
-                    imageVector = Icons.Filled.ArrowDropDown,
-                    contentDescription = "Select model",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false }
-        ) {
-            models.forEach { choice ->
-                DropdownMenuItem(
-                    text = {
-                        Column {
-                            Text(choice.model)
-                            Text(
-                                text = choice.provider.displayName,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    },
-                    onClick = {
-                        onModelSelected(choice)
-                        expanded = false
-                    },
-                    trailingIcon = if (choice.provider == provider && choice.model == modelName) {
-                        {
-                            Icon(
-                                imageVector = Icons.Filled.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    } else {
-                        null
+                models.groupBy { it.provider }.forEach { (modelProvider, choices) ->
+                    item(key = "provider-${modelProvider.preferenceId}") {
+                        Text(
+                            text = modelProvider.displayName,
+                            modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 4.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
                     }
-                )
+                    items(
+                        items = choices,
+                        key = { "${it.provider.preferenceId}-${it.model}" }
+                    ) { choice ->
+                        val selected = choice.provider == currentProvider && choice.model == currentModel
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (selected) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        Color.Transparent
+                                    }
+                                )
+                                .clickable {
+                                    onModelSelected(choice)
+                                    onDismiss()
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = choice.model,
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
+                            )
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = "Selected",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

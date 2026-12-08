@@ -1,27 +1,48 @@
 package com.supervision.assistant.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,19 +52,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.supervision.assistant.data.AiProvider
+import com.supervision.assistant.data.ChatConversation
 import com.supervision.assistant.data.ChatMessage
 import com.supervision.assistant.data.EncryptedApiKeyStore
+import com.supervision.assistant.data.EncryptedConversationStore
 import com.supervision.assistant.data.MessageRole
 import com.supervision.assistant.data.ModelChoice
 import com.supervision.assistant.data.ProviderChatClient
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
 
 private enum class AppDestination {
     ASSISTANT,
@@ -55,26 +87,94 @@ private enum class AppDestination {
 fun SuperVisionApp() {
     val context = LocalContext.current
     val apiKeyStore = remember { EncryptedApiKeyStore(context.applicationContext) }
+    val conversationStore = remember { EncryptedConversationStore(context.applicationContext) }
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
 
     var destination by rememberSaveable { mutableStateOf(AppDestination.ASSISTANT) }
     var selectedProvider by rememberSaveable { mutableStateOf(apiKeyStore.getSelectedProvider()) }
     var hasApiKey by remember(selectedProvider) {
         mutableStateOf(apiKeyStore.hasApiKey(selectedProvider))
     }
-    var modelName by remember(selectedProvider) {
-        mutableStateOf(apiKeyStore.getModel(selectedProvider))
+    var modelName by rememberSaveable {
+        mutableStateOf(apiKeyStore.getModel(apiKeyStore.getSelectedProvider()))
     }
     var draft by rememberSaveable { mutableStateOf("") }
     var messages by remember { mutableStateOf(emptyList<ChatMessage>()) }
     var isSending by remember { mutableStateOf(false) }
+    var conversations by remember { mutableStateOf(emptyList<ChatConversation>()) }
+    var activeConversationId by remember { mutableStateOf<String?>(null) }
+    var greeting by remember { mutableStateOf(greetingForCurrentTime()) }
+    var canPersistConversationHistory by remember { mutableStateOf(true) }
+    val conversationHistoryLoaded = remember { CompletableDeferred<Unit>() }
+
+    LaunchedEffect(Unit) {
+        val result = try {
+            Result.success(withContext(Dispatchers.IO) { conversationStore.load() })
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            Result.failure(exception)
+        }
+        conversations = result.getOrDefault(emptyList())
+        canPersistConversationHistory = result.isSuccess
+        conversationHistoryLoaded.complete(Unit)
+        if (result.isFailure) {
+            snackbarHostState.showSnackbar("Chat history could not be loaded")
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(GREETING_REFRESH_INTERVAL_MILLIS)
+            greeting = greetingForCurrentTime()
+        }
+    }
 
     val availableModels = remember(selectedProvider, modelName) {
         AiProvider.entries.flatMap { provider ->
             (listOf(apiKeyStore.getModel(provider)) + provider.suggestedModels)
                 .distinct()
                 .map { model -> ModelChoice(provider, model) }
+        }
+    }
+
+    suspend fun persistConversation(
+        updatedMessages: List<ChatMessage>,
+        conversationProvider: AiProvider,
+        conversationModel: String
+    ) {
+        if (updatedMessages.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val existing = conversations.firstOrNull { it.id == activeConversationId }
+        val firstUserText = updatedMessages
+            .firstOrNull { it.role == MessageRole.USER }
+            ?.content
+            ?.replace('\n', ' ')
+            ?.trim()
+            ?.take(MAX_TITLE_LENGTH)
+            .orEmpty()
+        val conversation = ChatConversation(
+            id = existing?.id ?: UUID.randomUUID().toString(),
+            title = firstUserText.ifEmpty { "New chat" },
+            provider = conversationProvider,
+            model = conversationModel,
+            createdAt = existing?.createdAt ?: now,
+            updatedAt = now,
+            messages = updatedMessages
+        )
+        activeConversationId = conversation.id
+        val updated = (conversations.filterNot { it.id == conversation.id } + conversation)
+            .sortedByDescending(ChatConversation::updatedAt)
+        conversations = updated
+        if (!canPersistConversationHistory) return
+        try {
+            withContext(Dispatchers.IO) { conversationStore.save(updated) }
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (_: Exception) {
+            snackbarHostState.showSnackbar("Chat history could not be saved")
         }
     }
 
@@ -95,13 +195,18 @@ fun SuperVisionApp() {
 
         coroutineScope.launch {
             try {
+                conversationHistoryLoaded.await()
                 val apiKey = withContext(Dispatchers.IO) {
                     apiKeyStore.getApiKey(requestProvider)
                 }
                 if (apiKey.isNullOrBlank()) {
                     destination = AppDestination.SETTINGS
                     snackbarHostState.showSnackbar(
-                        "Add a ${requestProvider.displayName} API key to start chatting"
+                        if (hasApiKey) {
+                            "The saved ${requestProvider.displayName} key could not be read. Save it again."
+                        } else {
+                            "Add a ${requestProvider.displayName} API key to start chatting"
+                        }
                     )
                     return@launch
                 }
@@ -109,6 +214,8 @@ fun SuperVisionApp() {
                 val conversation = messages + ChatMessage(MessageRole.USER, cleanPrompt)
                 messages = conversation
                 draft = ""
+                persistConversation(conversation, requestProvider, requestModel)
+
                 val reply = withContext(Dispatchers.IO) {
                     ProviderChatClient.reply(
                         provider = requestProvider,
@@ -117,108 +224,343 @@ fun SuperVisionApp() {
                         conversation = conversation
                     )
                 }
-                messages = messages + ChatMessage(MessageRole.ASSISTANT, reply)
+                val withReply = conversation + ChatMessage(MessageRole.ASSISTANT, reply)
+                messages = withReply
+                persistConversation(withReply, requestProvider, requestModel)
+            } catch (exception: CancellationException) {
+                throw exception
             } catch (exception: Exception) {
                 val message = exception.localizedMessage
                     ?.takeIf(String::isNotBlank)
                     ?: "The request could not be completed. Check your connection and provider settings."
-                messages = messages + ChatMessage(MessageRole.ASSISTANT, message, isError = true)
+                val withError = messages + ChatMessage(MessageRole.ASSISTANT, message, isError = true)
+                messages = withError
+                persistConversation(withError, requestProvider, requestModel)
             } finally {
                 isSending = false
             }
         }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = {
-            AppTopBar(
-                destination = destination,
-                hasMessages = messages.isNotEmpty(),
-                isSending = isSending,
-                onNavigate = { destination = it },
-                onNewConversation = {
-                    if (!isSending) {
-                        messages = emptyList()
-                        draft = ""
-                    }
+    fun startNewConversation() {
+        if (isSending) return
+        messages = emptyList()
+        draft = ""
+        activeConversationId = null
+        destination = AppDestination.ASSISTANT
+    }
+
+    fun openConversation(conversation: ChatConversation) {
+        if (isSending) return
+        messages = conversation.messages
+        draft = ""
+        activeConversationId = conversation.id
+        selectedProvider = conversation.provider
+        apiKeyStore.saveSelectedProvider(conversation.provider)
+        modelName = conversation.model
+        apiKeyStore.saveModel(conversation.provider, conversation.model)
+        destination = AppDestination.ASSISTANT
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            HistoryDrawer(
+                conversations = conversations,
+                activeConversationId = activeConversationId,
+                onNewChat = {
+                    startNewConversation()
+                    coroutineScope.launch { drawerState.close() }
+                },
+                onOpenConversation = { conversation ->
+                    openConversation(conversation)
+                    coroutineScope.launch { drawerState.close() }
+                },
+                onOpenSkills = {
+                    destination = AppDestination.SKILLS
+                    coroutineScope.launch { drawerState.close() }
+                },
+                onOpenSettings = {
+                    destination = AppDestination.SETTINGS
+                    coroutineScope.launch { drawerState.close() }
                 }
             )
         }
-    ) { contentPadding ->
-        when (destination) {
-            AppDestination.ASSISTANT -> AssistantScreen(
-                provider = selectedProvider,
-                modelName = modelName,
-                models = availableModels,
-                hasApiKey = hasApiKey,
-                messages = messages,
-                draft = draft,
-                isSending = isSending,
-                onDraftChange = { draft = it },
-                onModelSelected = { choice ->
-                    selectedProvider = choice.provider
-                    apiKeyStore.saveSelectedProvider(choice.provider)
-                    modelName = choice.model
-                    apiKeyStore.saveModel(choice.provider, choice.model)
-                },
-                onOpenSettings = { destination = AppDestination.SETTINGS },
-                onOpenSkills = { destination = AppDestination.SKILLS },
-                onSend = { sendPrompt(draft) },
-                contentPadding = contentPadding
+    ) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            topBar = {
+                AppTopBar(
+                    destination = destination,
+                    onOpenDrawer = { coroutineScope.launch { drawerState.open() } },
+                    onBack = { destination = AppDestination.ASSISTANT }
+                )
+            }
+        ) { contentPadding ->
+            when (destination) {
+                AppDestination.ASSISTANT -> AssistantScreen(
+                    greeting = greeting,
+                    provider = selectedProvider,
+                    modelName = modelName,
+                    models = availableModels,
+                    messages = messages,
+                    draft = draft,
+                    isSending = isSending,
+                    onDraftChange = { draft = it },
+                    onModelSelected = { choice ->
+                        selectedProvider = choice.provider
+                        apiKeyStore.saveSelectedProvider(choice.provider)
+                        modelName = choice.model
+                        apiKeyStore.saveModel(choice.provider, choice.model)
+                    },
+                    onSend = { sendPrompt(draft) },
+                    contentPadding = contentPadding
+                )
+
+                AppDestination.SKILLS -> SkillsScreen(
+                    contentPadding = contentPadding,
+                    onSelectSkill = { prompt ->
+                        draft = prompt
+                        destination = AppDestination.ASSISTANT
+                    }
+                )
+
+                AppDestination.SETTINGS -> SettingsScreen(
+                    contentPadding = contentPadding,
+                    provider = selectedProvider,
+                    modelName = modelName,
+                    hasApiKey = hasApiKey,
+                    onProviderSelected = { provider ->
+                        selectedProvider = provider
+                        apiKeyStore.saveSelectedProvider(provider)
+                        modelName = apiKeyStore.getModel(provider)
+                    },
+                    onModelChanged = { model ->
+                        modelName = model
+                        apiKeyStore.saveModel(selectedProvider, model)
+                    },
+                    onUseSuggestedModel = { model ->
+                        modelName = model
+                        apiKeyStore.saveModel(selectedProvider, model)
+                    },
+                    onSaveApiKey = { apiKey ->
+                        try {
+                            apiKeyStore.saveApiKey(selectedProvider, apiKey.trim())
+                            hasApiKey = true
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("${selectedProvider.displayName} key saved on this device")
+                            }
+                            true
+                        } catch (exception: Exception) {
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar(
+                                    exception.localizedMessage ?: "The API key could not be saved"
+                                )
+                            }
+                            false
+                        }
+                    },
+                    onRemoveApiKey = {
+                        apiKeyStore.removeApiKey(selectedProvider)
+                        hasApiKey = false
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar("API key removed")
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryDrawer(
+    conversations: List<ChatConversation>,
+    activeConversationId: String?,
+    onNewChat: () -> Unit,
+    onOpenConversation: (ChatConversation) -> Unit,
+    onOpenSkills: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    ModalDrawerSheet(
+        drawerContainerColor = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxWidth(0.84f)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp)
+                .padding(top = 16.dp, bottom = 8.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BrandMark(size = 36.dp)
+                Spacer(Modifier.width(11.dp))
+                Text(
+                    text = "Super Vision",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            TextButton(
+                onClick = onNewChat,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = null,
+                    modifier = Modifier.size(19.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "New chat",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+
+            Text(
+                text = "Chat history",
+                modifier = Modifier.padding(start = 10.dp, top = 12.dp, bottom = 6.dp),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            AppDestination.SKILLS -> SkillsScreen(
-                contentPadding = contentPadding,
-                onSelectSkill = { prompt ->
-                    draft = prompt
-                    destination = AppDestination.ASSISTANT
+            if (conversations.isEmpty()) {
+                Text(
+                    text = "Your chats will appear here.",
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.weight(1f))
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    contentPadding = PaddingValues(bottom = 10.dp)
+                ) {
+                    items(conversations, key = { it.id }) { conversation ->
+                        HistoryRow(
+                            conversation = conversation,
+                            selected = conversation.id == activeConversationId,
+                            onClick = { onOpenConversation(conversation) }
+                        )
+                    }
+                }
+            }
+
+            NavigationDrawerItem(
+                label = { Text("Skills") },
+                selected = false,
+                onClick = onOpenSkills,
+                icon = {
+                    Icon(
+                        imageVector = Icons.Filled.AutoAwesome,
+                        contentDescription = null,
+                        modifier = Modifier.size(21.dp)
+                    )
+                },
+                shape = RoundedCornerShape(14.dp),
+                colors = NavigationDrawerItemDefaults.colors(
+                    unselectedContainerColor = Color.Transparent
+                )
+            )
+
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(onClick = onOpenSettings)
+                    .padding(start = 16.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Settings",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Settings,
+                        contentDescription = "Open settings",
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryRow(
+    conversation: ChatConversation,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Filled.ChatBubbleOutline,
+            contentDescription = null,
+            tint = if (selected) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(11.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = conversation.title,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
                 }
             )
-
-            AppDestination.SETTINGS -> SettingsScreen(
-                contentPadding = contentPadding,
-                provider = selectedProvider,
-                modelName = modelName,
-                hasApiKey = hasApiKey,
-                onProviderSelected = { provider ->
-                    selectedProvider = provider
-                    apiKeyStore.saveSelectedProvider(provider)
-                    modelName = apiKeyStore.getModel(provider)
-                },
-                onModelChanged = { model ->
-                    modelName = model
-                    apiKeyStore.saveModel(selectedProvider, model)
-                },
-                onUseSuggestedModel = { model ->
-                    modelName = model
-                    apiKeyStore.saveModel(selectedProvider, model)
-                },
-                onSaveApiKey = { apiKey ->
-                    try {
-                        apiKeyStore.saveApiKey(selectedProvider, apiKey.trim())
-                        hasApiKey = true
-                        coroutineScope.launch {
-                            snackbarHostState.showSnackbar("${selectedProvider.displayName} key saved on this device")
-                        }
-                        true
-                    } catch (exception: Exception) {
-                        coroutineScope.launch {
-                            snackbarHostState.showSnackbar(
-                                exception.localizedMessage ?: "The API key could not be saved"
-                            )
-                        }
-                        false
-                    }
-                },
-                onRemoveApiKey = {
-                    apiKeyStore.removeApiKey(selectedProvider)
-                    hasApiKey = false
-                    coroutineScope.launch {
-                        snackbarHostState.showSnackbar("API key removed")
-                    }
+            Text(
+                text = formatTimestamp(conversation.updatedAt),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
                 }
             )
         }
@@ -228,86 +570,64 @@ fun SuperVisionApp() {
 @Composable
 private fun AppTopBar(
     destination: AppDestination,
-    hasMessages: Boolean,
-    isSending: Boolean,
-    onNavigate: (AppDestination) -> Unit,
-    onNewConversation: () -> Unit
+    onOpenDrawer: () -> Unit,
+    onBack: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
-            .padding(start = 20.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
+            .height(54.dp)
+            .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onClick = { onNavigate(AppDestination.ASSISTANT) }) {
-            BrandMark()
-        }
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = "Super Vision",
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (destination == AppDestination.ASSISTANT && hasMessages) {
-            IconButton(onClick = onNewConversation, enabled = !isSending) {
-                Icon(Icons.Filled.Add, contentDescription = "New conversation")
+        if (destination == AppDestination.ASSISTANT) {
+            IconButton(onClick = onOpenDrawer) {
+                Icon(
+                    imageVector = Icons.Filled.Menu,
+                    contentDescription = "Open chat history and menu",
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
             }
+        } else {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back to chat",
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = if (destination == AppDestination.SETTINGS) "Settings" else "Skills",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
         }
-        TopBarAction(
-            destination = AppDestination.SKILLS,
-            current = destination,
-            icon = Icons.Filled.AutoAwesome,
-            label = "Skills",
-            onNavigate = onNavigate
-        )
-        TopBarAction(
-            destination = AppDestination.SETTINGS,
-            current = destination,
-            icon = Icons.Filled.Settings,
-            label = "Settings",
-            onNavigate = onNavigate
-        )
     }
 }
 
-@Composable
-private fun TopBarAction(
-    destination: AppDestination,
-    current: AppDestination,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    onNavigate: (AppDestination) -> Unit
-) {
-    val selected = destination == current
-    IconButton(
-        onClick = { onNavigate(destination) },
-        modifier = Modifier
-            .padding(start = 2.dp)
-            .size(48.dp)
-            .clip(CircleShape)
-            .background(
-                if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    androidx.compose.ui.graphics.Color.Transparent
-                }
-            )
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (selected) {
-                MaterialTheme.colorScheme.onPrimaryContainer
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            modifier = Modifier.size(21.dp)
-        )
+private fun greetingForCurrentTime(): String {
+    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    return when (hour) {
+        in 5..11 -> "Good morning"
+        in 12..16 -> "Good afternoon"
+        in 17..20 -> "Good evening"
+        else -> "Good night"
     }
 }
+
+private fun formatTimestamp(millis: Long): String {
+    if (millis <= 0L) return ""
+    val now = Calendar.getInstance()
+    val then = Calendar.getInstance().apply { timeInMillis = millis }
+    val sameDay = now.get(Calendar.YEAR) == then.get(Calendar.YEAR) &&
+        now.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
+    val pattern = if (sameDay) "h:mm a" else "MMM d"
+    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(millis))
+}
+
+private const val MAX_TITLE_LENGTH = 60
+private const val GREETING_REFRESH_INTERVAL_MILLIS = 60_000L
