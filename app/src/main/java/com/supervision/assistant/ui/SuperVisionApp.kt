@@ -184,15 +184,6 @@ fun SuperVisionApp() {
         if (modelFetchStatus?.isLoading == true) return
         val settings = providerSettingsState.value
         val provider = settings.providers.firstOrNull { it.id == providerId } ?: return
-        if (provider.apiKeys.isEmpty()) {
-            modelFetchStatus = ModelFetchStatus(
-                providerId = providerId,
-                isLoading = false,
-                message = "Add an API key for ${provider.name} before fetching models.",
-                isError = true
-            )
-            return
-        }
 
         modelFetchStatus = ModelFetchStatus(providerId, isLoading = true)
         coroutineScope.launch {
@@ -246,7 +237,7 @@ fun SuperVisionApp() {
                 updateProviderSettings(
                     currentSettings.copy(
                         providers = currentSettings.providers.map { savedProvider ->
-                            if (savedProvider.id == providerId) {
+                            if (savedProvider.id == providerId && fetched.apiKeyId.isNotBlank()) {
                                 savedProvider.copy(
                                     lastSuccessfulApiKeyId = fetched.apiKeyId.takeIf { keyId ->
                                         savedProvider.apiKeys.any { it.id == keyId }
@@ -265,10 +256,15 @@ fun SuperVisionApp() {
                             }
                     )
                 )
+                val unstarred = fetchedModels.count { !it.isFavorite }
                 modelFetchStatus = ModelFetchStatus(
                     providerId = providerId,
                     isLoading = false,
-                    message = "Loaded ${fetchedModels.size} models. Mark favorites to show them in chat."
+                    message = if (unstarred > 0) {
+                        "Loaded ${fetchedModels.size} models. Tick the ones you want in the chat picker."
+                    } else {
+                        "Loaded ${fetchedModels.size} models."
+                    }
                 )
             } catch (exception: CancellationException) {
                 throw exception

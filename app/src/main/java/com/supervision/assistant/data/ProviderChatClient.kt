@@ -46,14 +46,14 @@ object ProviderChatClient {
     }
 
     fun fetchModels(provider: UserProvider): ProviderModelsReply {
-        if (provider.apiKeys.isEmpty()) throw IOException("Add an API key for ${provider.name} in Settings")
         val orderedKeys = provider.apiKeys.sortedBy { if (it.id == provider.lastSuccessfulApiKeyId) 0 else 1 }
+        val keysToTry: List<ProviderApiKey?> = if (orderedKeys.isEmpty()) listOf(null) else orderedKeys
         var lastException: Exception? = null
-        for (apiKey in orderedKeys) {
+        for (apiKey in keysToTry) {
             try {
-                val models = fetchAllModels(provider, apiKey.value)
+                val models = fetchAllModels(provider, apiKey?.value)
                 if (models.isEmpty()) throw IOException("No models were returned by ${provider.name}")
-                return ProviderModelsReply(models, apiKey.id)
+                return ProviderModelsReply(models, apiKey?.id.orEmpty())
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
@@ -66,10 +66,18 @@ object ProviderChatClient {
         val redactedDetail = sensitiveValues
             .filter(String::isNotBlank)
             .fold(detail) { message, value -> message.replace(value, "[redacted]") }
-        throw IOException("Could not load models for ${provider.name}. $redactedDetail", lastException)
+        val keyHint = if (orderedKeys.isEmpty()) " Add an API key if this endpoint requires one." else ""
+        throw IOException("Could not load models for ${provider.name}.$keyHint $redactedDetail", lastException)
     }
 
-    private fun fetchAllModels(provider: UserProvider, apiKey: String): List<String> {
+    private fun fetchAllModels(provider: UserProvider, apiKey: String?): List<String> =
+        fetchModelPages(provider, apiKey, modelListEndpoint(provider))
+
+    private fun fetchModelPages(
+        provider: UserProvider,
+        apiKey: String?,
+        endpoint: String
+    ): List<String> {
         val models = linkedSetOf<String>()
         val cursors = mutableSetOf<String>()
         var cursor: String? = null
@@ -78,7 +86,7 @@ object ProviderChatClient {
             if (pageNumber >= MAX_MODEL_PAGES) {
                 throw IOException("The provider returned too many model pages")
             }
-            val page = requestModelPage(provider, apiKey, cursor)
+            val page = requestModelPage(provider, apiKey, endpoint, cursor)
             models.addAll(page.models)
             cursor = page.nextCursor
             if (cursor != null && !cursors.add(cursor)) {
@@ -91,11 +99,26 @@ object ProviderChatClient {
 
     private fun requestModelPage(
         provider: UserProvider,
-        apiKey: String,
+        apiKey: String?,
+        endpoint: String,
         cursor: String?
     ): ModelPage {
-        val endpoint = modelListEndpoint(provider, cursor)
-        val url = URL(endpoint)
+        val builder = Uri.parse(endpoint).buildUpon()
+        when (provider.protocol) {
+            ApiProtocol.OPENAI_COMPATIBLE -> {
+                builder.appendQueryParameter("limit", "100")
+                cursor?.let { builder.appendQueryParameter("after", it) }
+            }
+            ApiProtocol.ANTHROPIC -> {
+                builder.appendQueryParameter("limit", "100")
+                cursor?.let { builder.appendQueryParameter("after_id", it) }
+            }
+            ApiProtocol.GEMINI -> {
+                builder.appendQueryParameter("pageSize", "100")
+                cursor?.let { builder.appendQueryParameter("pageToken", it) }
+            }
+        }
+        val url = URL(builder.build().toString())
         require(url.protocol.equals("https", ignoreCase = true)) { "Provider endpoints must use HTTPS" }
         val connection = url.openConnection() as HttpURLConnection
         try {
@@ -115,43 +138,32 @@ object ProviderChatClient {
         }
     }
 
-    private fun modelListEndpoint(provider: UserProvider, cursor: String?): String {
+    private fun modelListEndpoint(provider: UserProvider): String {
         val baseUrl = provider.baseUrl.trim().trimEnd('/')
-        val path = when (provider.protocol) {
-            ApiProtocol.OPENAI_COMPATIBLE, ApiProtocol.ANTHROPIC ->
-                if (baseUrl.endsWith("/models")) baseUrl else "$baseUrl/models"
-            ApiProtocol.GEMINI -> if (baseUrl.endsWith("/models")) baseUrl else "$baseUrl/models"
-        }
-        val builder = Uri.parse(path).buildUpon()
-        when (provider.protocol) {
-            ApiProtocol.OPENAI_COMPATIBLE -> {
-                builder.appendQueryParameter("limit", "100")
-                cursor?.let { builder.appendQueryParameter("after", it) }
-            }
-            ApiProtocol.ANTHROPIC -> {
-                builder.appendQueryParameter("limit", "100")
-                cursor?.let { builder.appendQueryParameter("after_id", it) }
-            }
-            ApiProtocol.GEMINI -> {
-                builder.appendQueryParameter("pageSize", "100")
-                cursor?.let { builder.appendQueryParameter("pageToken", it) }
-            }
-        }
-        return builder.build().toString()
+        val root = when {
+            provider.protocol == ApiProtocol.OPENAI_COMPATIBLE && baseUrl.endsWith("/chat/completions") ->
+                baseUrl.removeSuffix("/chat/completions")
+            provider.protocol == ApiProtocol.ANTHROPIC && baseUrl.endsWith("/messages") ->
+                baseUrl.removeSuffix("/messages")
+            else -> baseUrl
+        }.trimEnd('/')
+        return if (root.endsWith("/models")) root else "$root/models"
     }
 
     private fun parseModelPage(protocol: ApiProtocol, body: String): ModelPage {
         val response = JSONObject(body)
         return when (protocol) {
             ApiProtocol.OPENAI_COMPATIBLE, ApiProtocol.ANTHROPIC -> {
-                val data = response.getJSONArray("data")
+                val data = response.optJSONArray("data") ?: response.optJSONArray("models")
+                    ?: throw IOException("The provider returned an unexpected model list format")
                 val models = (0 until data.length()).mapNotNull { index ->
-                    data.getJSONObject(index).optString("id").takeIf(String::isNotBlank)
+                    val entry = data.optJSONObject(index) ?: return@mapNotNull null
+                    entry.optString("id").takeIf(String::isNotBlank)
+                        ?: entry.optString("name").takeIf(String::isNotBlank)
                 }
                 val hasMore = response.optBoolean("has_more", false)
-                val cursorKey = if (protocol == ApiProtocol.ANTHROPIC) "last_id" else "last_id"
                 val cursor = if (hasMore) {
-                    response.optString(cursorKey).takeIf(String::isNotBlank)
+                    response.optString("last_id").takeIf(String::isNotBlank)
                         ?: models.lastOrNull()
                         ?: throw IOException("The provider indicated more models but returned no pagination cursor")
                 } else {
@@ -287,15 +299,17 @@ object ProviderChatClient {
     private fun setProviderHeaders(
         connection: HttpURLConnection,
         protocol: ApiProtocol,
-        apiKey: String
+        apiKey: String?
     ) {
         when (protocol) {
-            ApiProtocol.OPENAI_COMPATIBLE -> connection.setRequestProperty("Authorization", "Bearer $apiKey")
+            ApiProtocol.OPENAI_COMPATIBLE -> apiKey?.let {
+                connection.setRequestProperty("Authorization", "Bearer $it")
+            }
             ApiProtocol.ANTHROPIC -> {
-                connection.setRequestProperty("x-api-key", apiKey)
+                apiKey?.let { connection.setRequestProperty("x-api-key", it) }
                 connection.setRequestProperty("anthropic-version", ANTHROPIC_API_VERSION)
             }
-            ApiProtocol.GEMINI -> connection.setRequestProperty("x-goog-api-key", apiKey)
+            ApiProtocol.GEMINI -> apiKey?.let { connection.setRequestProperty("x-goog-api-key", it) }
         }
     }
 

@@ -9,7 +9,7 @@ Super Vision is a native Android AI assistant built with Kotlin and Jetpack Comp
 - Full-width assistant responses rendered with GitHub-flavored Markdown
 - Sidebar with chat history and Settings, plus a top-bar new-chat action
 - Settings tabs for user-added Providers, Models, Skills, and Tools
-- Fetch available model IDs from a selected provider, mark favorites, and show only favorites in the chat model picker
+- Fetch model IDs from a selected provider, including public model lists without an API key, mark favorites, and show only favorites in the chat model picker
 - User-managed provider endpoints and model IDs, with multiple encrypted API keys per connection and automatic fallback when a request fails
 - Existing saved provider keys and models migrate into editable user-owned connections
 - Provider settings, API keys, and chat history encrypted at rest with Android Keystore

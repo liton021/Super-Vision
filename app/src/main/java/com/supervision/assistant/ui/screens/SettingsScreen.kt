@@ -418,7 +418,7 @@ private fun ProviderCard(
             }
             if (provider.apiKeys.isEmpty()) {
                 Text(
-                    text = "Add a key before using this provider.",
+                    text = "Add a key before chatting. Public model lists can load without one.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -610,8 +610,8 @@ private fun ModelsTab(
         }
     }
 
-    LaunchedEffect(provider?.id) {
-        if (provider != null && providerModels.none { !it.isManual } && provider.apiKeys.isNotEmpty()) {
+    LaunchedEffect(provider?.id, fetchStatus?.providerId) {
+        if (provider != null && providerModels.none { !it.isManual } && fetchStatus?.providerId != provider.id) {
             onFetchModels(provider.id)
         }
     }
@@ -667,7 +667,7 @@ private fun ModelsTab(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(
                             onClick = { provider?.id?.let(onFetchModels) },
-                            enabled = canEdit && provider?.apiKeys?.isNotEmpty() == true && fetchStatus?.isLoading != true
+                            enabled = canEdit && fetchStatus?.isLoading != true
                         ) {
                             if (currentFetchStatus?.isLoading == true) {
                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -705,7 +705,7 @@ private fun ModelsTab(
                         },
                         body = when {
                             currentFetchStatus?.isLoading == true -> "Reading the model list from ${provider?.name}."
-                            provider?.apiKeys.isNullOrEmpty() -> "Add an API key in the Provider tab, then fetch models."
+                            provider?.apiKeys.isNullOrEmpty() -> "Tap Fetch to read the model list from ${provider?.name}."
                             else -> "Fetch available model IDs or add one manually."
                         }
                     )
