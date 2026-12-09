@@ -2,7 +2,6 @@ package com.supervision.assistant.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -53,12 +53,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.supervision.assistant.data.AiProvider
 import com.supervision.assistant.data.ChatMessage
 import com.supervision.assistant.data.MessageRole
@@ -88,30 +90,28 @@ fun AssistantScreen(
             .background(MaterialTheme.colorScheme.background)
     ) {
         if (messages.isEmpty()) {
-            Box(
+            Column(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .padding(horizontal = 30.dp),
+                horizontalAlignment = Alignment.Start,
+                verticalArrangement = Arrangement.Center
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 30.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = greeting,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                    Text(
-                        text = "What's on your vibe right now?",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                }
+                Text(
+                    text = greeting,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "What's on your vibe right now?",
+                    style = MaterialTheme.typography.displaySmall.copy(lineHeight = 42.sp),
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Start,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
             }
         } else {
             val conversationListState = rememberLazyListState()
@@ -122,8 +122,8 @@ fun AssistantScreen(
             LazyColumn(
                 state = conversationListState,
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 itemsIndexed(messages) { _, message ->
                     MessageBubble(message)
@@ -131,17 +131,23 @@ fun AssistantScreen(
                 if (isSending) {
                     item {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
                             horizontalArrangement = Arrangement.Start,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(19.dp),
                                 strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.primary
+                                color = MaterialTheme.colorScheme.secondary
                             )
                             Spacer(Modifier.width(10.dp))
-                            Text("Thinking", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = "Thinking",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -174,22 +180,15 @@ fun BrandMark(modifier: Modifier = Modifier, size: Dp = 42.dp) {
     Box(
         modifier = modifier
             .size(size)
-            .clip(CircleShape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        MaterialTheme.colorScheme.primary,
-                        MaterialTheme.colorScheme.secondary
-                    )
-                )
-            ),
+            .clip(RoundedCornerShape(size * 0.34f))
+            .background(MaterialTheme.colorScheme.primary),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = Icons.Filled.AutoAwesome,
             contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier.size(size * 0.52f)
+            tint = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.size(size * 0.48f)
         )
     }
 }
@@ -203,31 +202,32 @@ private fun PromptComposer(
     onOpenModels: () -> Unit,
     onSend: () -> Unit
 ) {
+    var promptFocused by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
         Surface(
-            shape = RoundedCornerShape(28.dp),
+            shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 2.dp,
+            tonalElevation = 1.dp,
             border = BorderStroke(
                 1.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                if (promptFocused) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.outlineVariant
             )
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.Bottom
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
                     onClick = onOpenModels,
-                    modifier = Modifier
-                        .padding(bottom = 2.dp)
-                        .size(48.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -249,7 +249,8 @@ private fun PromptComposer(
                     onValueChange = onDraftChange,
                     modifier = Modifier
                         .weight(1f)
-                        .padding(horizontal = 4.dp),
+                        .padding(horizontal = 3.dp)
+                        .onFocusChanged { promptFocused = it.isFocused },
                     placeholder = { Text("Ask anything") },
                     minLines = 1,
                     maxLines = 4,
@@ -264,9 +265,7 @@ private fun PromptComposer(
                 FilledIconButton(
                     onClick = onSend,
                     enabled = draft.isNotBlank() && !isSending,
-                    modifier = Modifier
-                        .padding(bottom = 2.dp)
-                        .size(44.dp),
+                    modifier = Modifier.size(44.dp),
                     shape = CircleShape
                 ) {
                     if (isSending) {
@@ -300,39 +299,40 @@ private fun ModelSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 18.dp)
+                .padding(horizontal = 22.dp)
+                .padding(bottom = 16.dp)
         ) {
             Text(
                 text = "Choose a model",
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(5.dp))
             Text(
-                text = "Pick a provider and model for this chat.",
-                style = MaterialTheme.typography.bodySmall,
+                text = "Select the provider and model for this chat.",
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(12.dp))
             LazyColumn(
-                modifier = Modifier.heightIn(max = 440.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
                 contentPadding = PaddingValues(bottom = 8.dp)
             ) {
                 models.groupBy { it.provider }.forEach { (modelProvider, choices) ->
                     item(key = "provider-${modelProvider.preferenceId}") {
                         Text(
                             text = modelProvider.displayName,
-                            modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 4.dp),
-                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 5.dp),
+                            style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.secondary
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                     items(
@@ -345,23 +345,24 @@ private fun ModelSheet(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(
-                                    if (selected) {
-                                        MaterialTheme.colorScheme.primaryContainer
-                                    } else {
-                                        Color.Transparent
+                                    if (selected) MaterialTheme.colorScheme.primaryContainer
+                                    else Color.Transparent
+                                )
+                                .selectable(
+                                    selected = selected,
+                                    role = Role.RadioButton,
+                                    onClick = {
+                                        onModelSelected(choice)
+                                        onDismiss()
                                     }
                                 )
-                                .clickable {
-                                    onModelSelected(choice)
-                                    onDismiss()
-                                }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                .padding(horizontal = 14.dp, vertical = 13.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = choice.model,
                                 modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                 color = if (selected) {
                                     MaterialTheme.colorScheme.onPrimaryContainer
@@ -372,9 +373,9 @@ private fun ModelSheet(
                             if (selected) {
                                 Icon(
                                     imageVector = Icons.Filled.Check,
-                                    contentDescription = "Selected",
+                                    contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(19.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
@@ -390,13 +391,13 @@ private fun MessageBubble(message: ChatMessage) {
     val isUser = message.role == MessageRole.USER
     val bubbleColor = when {
         message.isError -> MaterialTheme.colorScheme.errorContainer
-        isUser -> MaterialTheme.colorScheme.primaryContainer
-        else -> MaterialTheme.colorScheme.surfaceVariant
+        isUser -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.surface
     }
     val textColor = when {
         message.isError -> MaterialTheme.colorScheme.onErrorContainer
-        isUser -> MaterialTheme.colorScheme.onPrimaryContainer
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+        isUser -> MaterialTheme.colorScheme.onPrimary
+        else -> MaterialTheme.colorScheme.onSurface
     }
 
     Row(
@@ -404,18 +405,21 @@ private fun MessageBubble(message: ChatMessage) {
         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(if (isUser) 0.88f else 0.94f),
+            modifier = Modifier.fillMaxWidth(if (isUser) 0.86f else 0.94f),
             shape = RoundedCornerShape(
-                topStart = 20.dp,
-                topEnd = 20.dp,
-                bottomEnd = if (isUser) 6.dp else 20.dp,
-                bottomStart = if (isUser) 20.dp else 6.dp
+                topStart = 22.dp,
+                topEnd = 22.dp,
+                bottomEnd = if (isUser) 7.dp else 22.dp,
+                bottomStart = if (isUser) 22.dp else 7.dp
             ),
-            color = bubbleColor
+            color = bubbleColor,
+            border = if (isUser || message.isError) null else {
+                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            }
         ) {
             Text(
                 text = message.content,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+                modifier = Modifier.padding(horizontal = 17.dp, vertical = 14.dp),
                 style = MaterialTheme.typography.bodyLarge,
                 color = textColor
             )

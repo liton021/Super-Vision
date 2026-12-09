@@ -30,7 +30,8 @@ private val LightColors = lightColorScheme(
     onSurface = AuroraOnSurface,
     surfaceVariant = AuroraSurfaceVariant,
     onSurfaceVariant = AuroraOnSurfaceVariant,
-    outline = AuroraOutline
+    outline = AuroraOutline,
+    outlineVariant = AuroraOutlineVariant
 )
 
 private val DarkColors = darkColorScheme(
@@ -52,7 +53,8 @@ private val DarkColors = darkColorScheme(
     onSurface = AuroraDarkOnSurface,
     surfaceVariant = AuroraDarkSurfaceVariant,
     onSurfaceVariant = AuroraDarkOnSurfaceVariant,
-    outline = AuroraDarkOutline
+    outline = AuroraDarkOutline,
+    outlineVariant = AuroraDarkOutlineVariant
 )
 
 @Composable

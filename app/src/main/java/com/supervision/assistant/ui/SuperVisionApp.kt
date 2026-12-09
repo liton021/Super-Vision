@@ -21,25 +21,25 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,9 +51,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -407,19 +407,21 @@ private fun HistoryDrawer(
                 )
             }
 
-            TextButton(
+            Button(
                 onClick = onNewChat,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp),
-                shape = RoundedCornerShape(14.dp)
+                    .padding(top = 14.dp)
+                    .height(50.dp),
+                shape = RoundedCornerShape(16.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp)
             ) {
                 Icon(
                     imageVector = Icons.Filled.Add,
                     contentDescription = null,
                     modifier = Modifier.size(19.dp)
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(10.dp))
                 Text(
                     text = "New chat",
                     modifier = Modifier.weight(1f),
@@ -437,9 +439,9 @@ private fun HistoryDrawer(
 
             if (conversations.isEmpty()) {
                 Text(
-                    text = "Your chats will appear here.",
+                    text = "No chats yet",
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.weight(1f))
@@ -484,9 +486,7 @@ private fun HistoryDrawer(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable(onClick = onOpenSettings)
-                    .padding(start = 16.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                    .padding(start = 16.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -495,17 +495,14 @@ private fun HistoryDrawer(
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                IconButton(
+                FilledTonalIconButton(
                     onClick = onOpenSettings,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                    modifier = Modifier.size(40.dp),
+                    shape = CircleShape
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Settings,
                         contentDescription = "Open settings",
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -527,7 +524,7 @@ private fun HistoryRow(
             .background(
                 if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
             )
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -583,19 +580,27 @@ private fun AppTopBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (destination == AppDestination.ASSISTANT) {
-            IconButton(onClick = onOpenDrawer) {
+            FilledTonalIconButton(
+                onClick = onOpenDrawer,
+                modifier = Modifier.size(40.dp),
+                shape = CircleShape
+            ) {
                 Icon(
                     imageVector = Icons.Filled.Menu,
                     contentDescription = "Open chat history and menu",
-                    tint = MaterialTheme.colorScheme.onSurface
+                    modifier = Modifier.size(20.dp)
                 )
             }
         } else {
-            IconButton(onClick = onBack) {
+            FilledTonalIconButton(
+                onClick = onBack,
+                modifier = Modifier.size(40.dp),
+                shape = CircleShape
+            ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Back to chat",
-                    tint = MaterialTheme.colorScheme.onSurface
+                    modifier = Modifier.size(20.dp)
                 )
             }
             Spacer(Modifier.width(4.dp))
