@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,9 +59,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mikepenz.markdown.m3.Markdown
+import com.mikepenz.markdown.m3.markdownColor
+import com.mikepenz.markdown.model.markdownAnimations
 import com.supervision.assistant.data.AiProvider
 import com.supervision.assistant.data.ChatMessage
 import com.supervision.assistant.data.MessageRole
@@ -122,25 +127,25 @@ fun AssistantScreen(
             LazyColumn(
                 state = conversationListState,
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 22.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                contentPadding = PaddingValues(horizontal = 22.dp, vertical = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 itemsIndexed(messages) { _, message ->
-                    MessageBubble(message)
+                    ConversationMessage(message)
                 }
                 if (isSending) {
                     item {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 6.dp),
+                                .padding(vertical = 8.dp),
                             horizontalArrangement = Arrangement.Start,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(19.dp),
+                                modifier = Modifier.size(20.dp),
                                 strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.secondary
+                                color = MaterialTheme.colorScheme.primary
                             )
                             Spacer(Modifier.width(10.dp))
                             Text(
@@ -203,58 +208,38 @@ private fun PromptComposer(
     onSend: () -> Unit
 ) {
     var promptFocused by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background)
+            .background(colors.background)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 1.dp,
+            shape = RoundedCornerShape(22.dp),
+            color = colors.surface,
             border = BorderStroke(
-                1.dp,
-                if (promptFocused) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.outlineVariant
+                width = if (promptFocused) 2.dp else 1.dp,
+                color = if (promptFocused) colors.primary else colors.outlineVariant
             )
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                IconButton(
-                    onClick = onOpenModels,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Tune,
-                            contentDescription = "Select model. Current model $modelName",
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(17.dp)
-                        )
-                    }
-                }
                 OutlinedTextField(
                     value = draft,
                     onValueChange = onDraftChange,
                     modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 3.dp)
+                        .fillMaxWidth()
                         .onFocusChanged { promptFocused = it.isFocused },
+                    label = { Text("Message") },
                     placeholder = { Text("Ask anything") },
-                    minLines = 1,
-                    maxLines = 4,
-                    shape = RoundedCornerShape(20.dp),
+                    minLines = 2,
+                    maxLines = 5,
+                    shape = RoundedCornerShape(16.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         unfocusedBorderColor = Color.Transparent,
                         focusedBorderColor = Color.Transparent,
@@ -262,24 +247,62 @@ private fun PromptComposer(
                         focusedContainerColor = Color.Transparent
                     )
                 )
-                FilledIconButton(
-                    onClick = onSend,
-                    enabled = draft.isNotBlank() && !isSending,
-                    modifier = Modifier.size(44.dp),
-                    shape = CircleShape
+                HorizontalDivider(color = colors.outlineVariant)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (isSending) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Send,
-                            contentDescription = "Send message",
-                            modifier = Modifier.size(20.dp)
-                        )
+                    IconButton(
+                        onClick = onOpenModels,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(colors.primary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Tune,
+                                contentDescription = "Select model. Current model $modelName",
+                                tint = colors.onPrimary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = modelName,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 4.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    FilledIconButton(
+                        onClick = onSend,
+                        enabled = draft.isNotBlank() && !isSending,
+                        modifier = Modifier.size(48.dp),
+                        shape = CircleShape
+                    ) {
+                        if (isSending) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = colors.onPrimary
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = "Send message",
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -387,41 +410,50 @@ private fun ModelSheet(
 }
 
 @Composable
-private fun MessageBubble(message: ChatMessage) {
-    val isUser = message.role == MessageRole.USER
-    val bubbleColor = when {
-        message.isError -> MaterialTheme.colorScheme.errorContainer
-        isUser -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.surface
-    }
-    val textColor = when {
-        message.isError -> MaterialTheme.colorScheme.onErrorContainer
-        isUser -> MaterialTheme.colorScheme.onPrimary
-        else -> MaterialTheme.colorScheme.onSurface
+private fun ConversationMessage(message: ChatMessage) {
+    if (message.role == MessageRole.ASSISTANT && !message.isError) {
+        val scheme = MaterialTheme.colorScheme
+        val codeBackground = if (scheme.background == Color.Black) {
+            Color(0xFF202020)
+        } else {
+            Color(0xFFF1F1F1)
+        }
+        Markdown(
+            content = message.content,
+            modifier = Modifier.fillMaxWidth(),
+            colors = markdownColor(
+                text = scheme.onBackground,
+                codeText = scheme.onBackground,
+                inlineCodeText = scheme.onBackground,
+                linkText = scheme.onBackground,
+                codeBackground = codeBackground,
+                inlineCodeBackground = codeBackground,
+                dividerColor = scheme.outlineVariant,
+                tableText = scheme.onBackground,
+                tableBackground = codeBackground
+            ),
+            animations = markdownAnimations(animateTextSize = { this })
+        )
+        return
     }
 
+    val isUser = message.role == MessageRole.USER
+    val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(if (isUser) 0.86f else 0.94f),
-            shape = RoundedCornerShape(
-                topStart = 22.dp,
-                topEnd = 22.dp,
-                bottomEnd = if (isUser) 7.dp else 22.dp,
-                bottomStart = if (isUser) 22.dp else 7.dp
-            ),
-            color = bubbleColor,
-            border = if (isUser || message.isError) null else {
-                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            }
+            modifier = Modifier.fillMaxWidth(if (isUser) 0.88f else 1f),
+            shape = RoundedCornerShape(18.dp),
+            color = if (isUser) scheme.primary else scheme.surface,
+            border = if (isUser) null else BorderStroke(1.dp, scheme.outlineVariant)
         ) {
             Text(
                 text = message.content,
-                modifier = Modifier.padding(horizontal = 17.dp, vertical = 14.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
                 style = MaterialTheme.typography.bodyLarge,
-                color = textColor
+                color = if (isUser) scheme.onPrimary else scheme.onSurface
             )
         }
     }

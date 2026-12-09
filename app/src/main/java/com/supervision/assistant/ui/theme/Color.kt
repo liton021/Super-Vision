@@ -2,50 +2,66 @@ package com.supervision.assistant.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val AuroraPrimary = Color(0xFF514BC8)
-val AuroraOnPrimary = Color(0xFFFFFFFF)
-val AuroraPrimaryContainer = Color(0xFFE7E4FF)
-val AuroraOnPrimaryContainer = Color(0xFF211A69)
+private val PureBlack = Color(0xFF000000)
+private val PureWhite = Color(0xFFFFFFFF)
+private val SoftBlack = Color(0xFF222222)
+private val MidGray = Color(0xFF777777)
+private val LightGray = Color(0xFFDDDDDD)
+private val DarkGray = Color(0xFF444444)
 
-val AuroraSecondary = Color(0xFF087E78)
-val AuroraOnSecondary = Color(0xFFFFFFFF)
-val AuroraSecondaryContainer = Color(0xFFD8EFEB)
-val AuroraOnSecondaryContainer = Color(0xFF00201D)
+val MonochromePrimary = PureBlack
+val MonochromeOnPrimary = PureWhite
+val MonochromePrimaryContainer = PureBlack
+val MonochromeOnPrimaryContainer = PureWhite
 
-val AuroraTertiary = Color(0xFFC98B23)
-val AuroraOnTertiary = Color(0xFF241700)
-val AuroraTertiaryContainer = Color(0xFFFFDEA7)
-val AuroraOnTertiaryContainer = Color(0xFF281900)
+val MonochromeSecondary = PureBlack
+val MonochromeOnSecondary = PureWhite
+val MonochromeSecondaryContainer = PureBlack
+val MonochromeOnSecondaryContainer = PureWhite
 
-val AuroraBackground = Color(0xFFF4F2ED)
-val AuroraOnBackground = Color(0xFF1B1A23)
-val AuroraSurface = Color(0xFFFFFEFA)
-val AuroraOnSurface = Color(0xFF1B1A23)
-val AuroraSurfaceVariant = Color(0xFFECEAE4)
-val AuroraOnSurfaceVariant = Color(0xFF494751)
-val AuroraOutline = Color(0xFF797681)
-val AuroraOutlineVariant = Color(0xFFD8D5CC)
+val MonochromeTertiary = PureBlack
+val MonochromeOnTertiary = PureWhite
+val MonochromeTertiaryContainer = PureBlack
+val MonochromeOnTertiaryContainer = PureWhite
 
-val AuroraDarkPrimary = Color(0xFFC3BDFF)
-val AuroraDarkOnPrimary = Color(0xFF29216D)
-val AuroraDarkPrimaryContainer = Color(0xFF3D3482)
-val AuroraDarkOnPrimaryContainer = Color(0xFFE7E2FF)
+val MonochromeBackground = PureWhite
+val MonochromeOnBackground = PureBlack
+val MonochromeSurface = PureWhite
+val MonochromeOnSurface = PureBlack
+val MonochromeSurfaceVariant = Color(0xFFF2F2F2)
+val MonochromeOnSurfaceVariant = SoftBlack
+val MonochromeOutline = MidGray
+val MonochromeOutlineVariant = LightGray
 
-val AuroraDarkSecondary = Color(0xFF75D8CE)
-val AuroraDarkOnSecondary = Color(0xFF003731)
-val AuroraDarkSecondaryContainer = Color(0xFF005B53)
-val AuroraDarkOnSecondaryContainer = Color(0xFFA5F2E9)
+val MonochromeDarkPrimary = PureWhite
+val MonochromeDarkOnPrimary = PureBlack
+val MonochromeDarkPrimaryContainer = PureWhite
+val MonochromeDarkOnPrimaryContainer = PureBlack
 
-val AuroraDarkTertiary = Color(0xFFF2BE68)
-val AuroraDarkOnTertiary = Color(0xFF402C04)
-val AuroraDarkTertiaryContainer = Color(0xFF5C430E)
-val AuroraDarkOnTertiaryContainer = Color(0xFFFFDEA7)
+val MonochromeDarkSecondary = PureWhite
+val MonochromeDarkOnSecondary = PureBlack
+val MonochromeDarkSecondaryContainer = PureWhite
+val MonochromeDarkOnSecondaryContainer = PureBlack
 
-val AuroraDarkBackground = Color(0xFF13151C)
-val AuroraDarkOnBackground = Color(0xFFECEAF2)
-val AuroraDarkSurface = Color(0xFF1B1E26)
-val AuroraDarkOnSurface = Color(0xFFECEAF2)
-val AuroraDarkSurfaceVariant = Color(0xFF292B35)
-val AuroraDarkOnSurfaceVariant = Color(0xFFD0CCDA)
-val AuroraDarkOutline = Color(0xFF9993A3)
-val AuroraDarkOutlineVariant = Color(0xFF464853)
+val MonochromeDarkTertiary = PureWhite
+val MonochromeDarkOnTertiary = PureBlack
+val MonochromeDarkTertiaryContainer = PureWhite
+val MonochromeDarkOnTertiaryContainer = PureBlack
+
+val MonochromeDarkBackground = PureBlack
+val MonochromeDarkOnBackground = PureWhite
+val MonochromeDarkSurface = PureBlack
+val MonochromeDarkOnSurface = PureWhite
+val MonochromeDarkSurfaceVariant = SoftBlack
+val MonochromeDarkOnSurfaceVariant = PureWhite
+val MonochromeDarkOutline = LightGray
+val MonochromeDarkOutlineVariant = DarkGray
+
+val MonochromeError = PureBlack
+val MonochromeOnError = PureWhite
+val MonochromeErrorContainer = PureWhite
+val MonochromeOnErrorContainer = PureBlack
+val MonochromeDarkError = PureWhite
+val MonochromeDarkOnError = PureBlack
+val MonochromeDarkErrorContainer = PureBlack
+val MonochromeDarkOnErrorContainer = PureWhite

@@ -35,7 +35,6 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
-import androidx.compose.material3.Button
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -269,10 +268,6 @@ fun SuperVisionApp() {
             HistoryDrawer(
                 conversations = conversations,
                 activeConversationId = activeConversationId,
-                onNewChat = {
-                    startNewConversation()
-                    coroutineScope.launch { drawerState.close() }
-                },
                 onOpenConversation = { conversation ->
                     openConversation(conversation)
                     coroutineScope.launch { drawerState.close() }
@@ -295,7 +290,9 @@ fun SuperVisionApp() {
             topBar = {
                 AppTopBar(
                     destination = destination,
+                    isSending = isSending,
                     onOpenDrawer = { coroutineScope.launch { drawerState.open() } },
+                    onNewChat = { startNewConversation() },
                     onBack = { destination = AppDestination.ASSISTANT }
                 )
             }
@@ -380,7 +377,6 @@ fun SuperVisionApp() {
 private fun HistoryDrawer(
     conversations: List<ChatConversation>,
     activeConversationId: String?,
-    onNewChat: () -> Unit,
     onOpenConversation: (ChatConversation) -> Unit,
     onOpenSkills: () -> Unit,
     onOpenSettings: () -> Unit
@@ -399,34 +395,12 @@ private fun HistoryDrawer(
                 modifier = Modifier.padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                BrandMark(size = 36.dp)
-                Spacer(Modifier.width(11.dp))
+                BrandMark(size = 48.dp)
+                Spacer(Modifier.width(14.dp))
                 Text(
                     text = "Super Vision",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            Button(
-                onClick = onNewChat,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 14.dp)
-                    .height(50.dp),
-                shape = RoundedCornerShape(16.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Add,
-                    contentDescription = null,
-                    modifier = Modifier.size(19.dp)
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = "New chat",
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelLarge
                 )
             }
 
@@ -568,7 +542,9 @@ private fun HistoryRow(
 @Composable
 private fun AppTopBar(
     destination: AppDestination,
+    isSending: Boolean,
     onOpenDrawer: () -> Unit,
+    onNewChat: () -> Unit,
     onBack: () -> Unit
 ) {
     Row(
@@ -576,20 +552,44 @@ private fun AppTopBar(
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
-            .height(54.dp)
-            .padding(horizontal = 6.dp),
+            .height(64.dp)
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (destination == AppDestination.ASSISTANT) {
             FilledTonalIconButton(
                 onClick = onOpenDrawer,
-                modifier = Modifier.size(40.dp),
+                modifier = Modifier.size(48.dp),
                 shape = CircleShape
             ) {
                 Icon(
                     imageVector = Icons.Filled.Menu,
                     contentDescription = "Open chat history and menu",
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = "Super Vision",
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            FilledTonalIconButton(
+                onClick = onNewChat,
+                enabled = !isSending,
+                modifier = Modifier.size(48.dp),
+                shape = CircleShape
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = "Start a new chat",
+                    modifier = Modifier.size(26.dp)
                 )
             }
         } else {
@@ -604,13 +604,28 @@ private fun AppTopBar(
                     modifier = Modifier.size(20.dp)
                 )
             }
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(12.dp))
             Text(
                 text = if (destination == AppDestination.SETTINGS) "Settings" else "Skills",
-                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurface
             )
+            FilledTonalIconButton(
+                onClick = onNewChat,
+                enabled = !isSending,
+                modifier = Modifier.size(48.dp),
+                shape = CircleShape
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = "Start a new chat",
+                    modifier = Modifier.size(26.dp)
+                )
+            }
         }
     }
 }

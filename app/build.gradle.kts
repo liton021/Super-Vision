@@ -12,8 +12,8 @@ android {
         applicationId = "com.supervision.assistant"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.5.0"
     }
 
     compileOptions {
@@ -48,6 +48,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("com.mikepenz:multiplatform-markdown-renderer-m3:0.30.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
