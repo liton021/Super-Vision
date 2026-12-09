@@ -64,7 +64,7 @@ class EncryptedConversationStore(context: Context) {
                     JSONObject()
                         .put("id", conversation.id)
                         .put("title", conversation.title)
-                        .put("provider", conversation.provider.preferenceId)
+                        .put("providerId", conversation.providerId)
                         .put("model", conversation.model)
                         .put("createdAt", conversation.createdAt)
                         .put("updatedAt", conversation.updatedAt)
@@ -98,11 +98,17 @@ class EncryptedConversationStore(context: Context) {
                         )
                     }.getOrNull()
                 }
+                val providerId = conversation.optString("providerId")
+                    .ifBlank { conversation.optString("provider") }
+                val legacyModel = LegacyAiProvider.entries
+                    .firstOrNull { it.preferenceId == providerId }
+                    ?.defaultModel
+                    .orEmpty()
                 ChatConversation(
                     id = conversation.getString("id"),
                     title = conversation.getString("title"),
-                    provider = AiProvider.fromPreferenceId(conversation.optString("provider")),
-                    model = conversation.optString("model").ifBlank { AiProvider.OPENAI.defaultModel },
+                    providerId = providerId,
+                    model = conversation.optString("model").ifBlank { legacyModel },
                     createdAt = conversation.optLong("createdAt"),
                     updatedAt = conversation.optLong("updatedAt"),
                     messages = messages

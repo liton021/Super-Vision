@@ -3,39 +3,53 @@ package com.supervision.assistant.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,76 +57,440 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.supervision.assistant.data.AiProvider
+import com.supervision.assistant.data.ApiProtocol
+import com.supervision.assistant.data.ProviderApiKey
+import com.supervision.assistant.data.ProviderSettings
+import com.supervision.assistant.data.UserModel
+import com.supervision.assistant.data.UserProvider
+import java.net.URI
+import java.util.UUID
+
+const val SETTINGS_PROVIDER_TAB = 0
+const val SETTINGS_MODELS_TAB = 1
+
+private val SETTINGS_TABS = listOf("Provider", "Models", "Skills", "Tools")
 
 @Composable
 fun SettingsScreen(
     contentPadding: PaddingValues,
-    provider: AiProvider,
-    modelName: String,
-    hasApiKey: Boolean,
-    onProviderSelected: (AiProvider) -> Unit,
-    onModelChanged: (String) -> Unit,
-    onUseSuggestedModel: (String) -> Unit,
-    onSaveApiKey: (String) -> Boolean,
-    onRemoveApiKey: () -> Unit
+    settings: ProviderSettings,
+    initialTab: Int,
+    isLoaded: Boolean,
+    canEdit: Boolean,
+    onTabSelected: (Int) -> Unit,
+    onSettingsChange: (ProviderSettings) -> Unit,
+    onSelectSkill: (String) -> Unit
 ) {
-    var apiKeyInput by remember(provider) { mutableStateOf("") }
-    var keyVisible by rememberSaveable(provider.preferenceId) { mutableStateOf(false) }
+    var selectedTab by rememberSaveable { mutableStateOf(initialTab.coerceIn(0, SETTINGS_TABS.lastIndex)) }
 
-    LazyColumn(
+    LaunchedEffect(initialTab) {
+        selectedTab = initialTab.coerceIn(0, SETTINGS_TABS.lastIndex)
+    }
+
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(contentPadding)
-            .navigationBarsPadding(),
-        contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp)
+            .navigationBarsPadding()
     ) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(
-                    text = "Your AI setup",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "Choose a provider, model, and your own API key.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+        TabRow(selectedTabIndex = selectedTab) {
+            SETTINGS_TABS.forEachIndexed { index, title ->
+                Tab(
+                    selected = selectedTab == index,
+                    onClick = {
+                        selectedTab = index
+                        onTabSelected(index)
+                    },
+                    text = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
             }
         }
 
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when (selectedTab) {
+                0 -> ProviderTab(settings, canEdit, onSettingsChange)
+                1 -> ModelsTab(settings, canEdit, onSettingsChange)
+                2 -> SkillsScreen(onSelectSkill = onSelectSkill)
+                else -> ToolsTab()
+            }
+            if (!isLoaded) {
                 Text(
-                    text = "Provider",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    text = "Loading saved settings…",
+                    modifier = Modifier.align(Alignment.TopCenter).padding(20.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+            } else if (!canEdit) {
+                Surface(
+                    modifier = Modifier.align(Alignment.TopCenter).padding(12.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant
                 ) {
-                    AiProvider.entries.forEach { option ->
+                    Text(
+                        text = "Saved settings could not be opened. Editing is disabled to protect your keys.",
+                        modifier = Modifier.padding(12.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProviderTab(
+    settings: ProviderSettings,
+    canEdit: Boolean,
+    onSettingsChange: (ProviderSettings) -> Unit
+) {
+    var showProviderDialog by remember { mutableStateOf(false) }
+    var editingProvider by remember { mutableStateOf<UserProvider?>(null) }
+    var deletingProvider by remember { mutableStateOf<UserProvider?>(null) }
+    var addingKeyToProvider by remember { mutableStateOf<UserProvider?>(null) }
+    var deletingKey by remember { mutableStateOf<Pair<String, ProviderApiKey>?>(null) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Your providers",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Add an API endpoint and one or more keys.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Button(
+                    onClick = { showProviderDialog = true },
+                    enabled = canEdit,
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Add")
+                }
+            }
+        }
+
+        if (settings.providers.isEmpty()) {
+            item {
+                EmptySettingsCard(
+                    title = "No providers added",
+                    body = "Add a provider endpoint and your API keys to start chatting."
+                )
+            }
+        } else {
+            items(settings.providers, key = UserProvider::id) { provider ->
+                ProviderCard(
+                    provider = provider,
+                    selected = settings.selectedProviderId == provider.id,
+                    canEdit = canEdit,
+                    onSelect = {
+                        val selectedModel = settings.models.firstOrNull {
+                            it.id == settings.selectedModelId && it.providerId == provider.id
+                        } ?: settings.models.firstOrNull { it.providerId == provider.id }
+                        onSettingsChange(
+                            settings.copy(
+                                selectedProviderId = provider.id,
+                                selectedModelId = selectedModel?.id
+                            )
+                        )
+                    },
+                    onEdit = { editingProvider = provider },
+                    onDelete = { deletingProvider = provider },
+                    onAddKey = { addingKeyToProvider = provider },
+                    onDeleteKey = { key -> deletingKey = provider.id to key }
+                )
+            }
+        }
+    }
+
+    if (showProviderDialog || editingProvider != null) {
+        ProviderDialog(
+            existing = editingProvider,
+            onDismiss = {
+                showProviderDialog = false
+                editingProvider = null
+            },
+            onSave = { provider ->
+                val updatedProviders = if (editingProvider == null) {
+                    settings.providers + provider
+                } else {
+                    settings.providers.map { if (it.id == provider.id) provider else it }
+                }
+                onSettingsChange(
+                    settings.copy(
+                        providers = updatedProviders,
+                        selectedProviderId = settings.selectedProviderId ?: provider.id
+                    )
+                )
+                showProviderDialog = false
+                editingProvider = null
+            }
+        )
+    }
+
+    addingKeyToProvider?.let { provider ->
+        ApiKeyDialog(
+            providerName = provider.name,
+            nextKeyNumber = provider.apiKeys.size + 1,
+            onDismiss = { addingKeyToProvider = null },
+            onSave = { label, value ->
+                val updatedProviders = settings.providers.map { current ->
+                    if (current.id == provider.id) {
+                        current.copy(
+                            apiKeys = current.apiKeys + ProviderApiKey(
+                                id = UUID.randomUUID().toString(),
+                                label = label,
+                                value = value
+                            )
+                        )
+                    } else {
+                        current
+                    }
+                }
+                onSettingsChange(settings.copy(providers = updatedProviders))
+                addingKeyToProvider = null
+            }
+        )
+    }
+
+    deletingProvider?.let { provider ->
+        AlertDialog(
+            onDismissRequest = { deletingProvider = null },
+            title = { Text("Remove ${provider.name}?") },
+            text = { Text("This also removes its saved keys and models from this device.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val remainingProviders = settings.providers.filterNot { it.id == provider.id }
+                    val remainingModels = settings.models.filterNot { it.providerId == provider.id }
+                    val nextProviderId = if (settings.selectedProviderId == provider.id) {
+                        remainingProviders.firstOrNull()?.id
+                    } else {
+                        settings.selectedProviderId
+                    }
+                    val nextModelId = settings.selectedModelId
+                        ?.takeIf { id -> remainingModels.any { it.id == id } }
+                        ?: remainingModels.firstOrNull { it.providerId == nextProviderId }?.id
+                    onSettingsChange(
+                        settings.copy(
+                            providers = remainingProviders,
+                            models = remainingModels,
+                            selectedProviderId = nextProviderId,
+                            selectedModelId = nextModelId
+                        )
+                    )
+                    deletingProvider = null
+                }) { Text("Remove") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingProvider = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    deletingKey?.let { (providerId, key) ->
+        AlertDialog(
+            onDismissRequest = { deletingKey = null },
+            title = { Text("Remove API key?") },
+            text = { Text("${key.label} will be deleted from this device.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val updatedProviders = settings.providers.map { provider ->
+                        if (provider.id == providerId) {
+                            provider.copy(
+                                apiKeys = provider.apiKeys.filterNot { it.id == key.id },
+                                lastSuccessfulApiKeyId = provider.lastSuccessfulApiKeyId
+                                    .takeUnless { it == key.id }
+                            )
+                        } else {
+                            provider
+                        }
+                    }
+                    onSettingsChange(settings.copy(providers = updatedProviders))
+                    deletingKey = null
+                }) { Text("Remove") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingKey = null }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ProviderCard(
+    provider: UserProvider,
+    selected: Boolean,
+    canEdit: Boolean,
+    onSelect: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onAddKey: () -> Unit,
+    onDeleteKey: (ProviderApiKey) -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            width = if (selected) 2.dp else 1.dp,
+            color = if (selected) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.outlineVariant
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+                    .padding(start = 4.dp, end = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = provider.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = provider.protocol.displayName,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                RadioButton(selected = selected, onClick = null, enabled = canEdit)
+                IconButton(onClick = onEdit, enabled = canEdit) {
+                    Icon(Icons.Filled.Edit, contentDescription = "Edit ${provider.name}")
+                }
+                IconButton(onClick = onDelete, enabled = canEdit) {
+                    Icon(Icons.Filled.DeleteOutline, contentDescription = "Remove ${provider.name}")
+                }
+            }
+            Text(
+                text = provider.baseUrl,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "API keys (${provider.apiKeys.size})",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium
+                )
+                TextButton(onClick = onAddKey, enabled = canEdit) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Add key")
+                }
+            }
+            if (provider.apiKeys.isEmpty()) {
+                Text(
+                    text = "Add a key before using this provider.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                provider.apiKeys.forEach { key ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Filled.Key,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = key.label,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            text = "Encrypted",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        IconButton(onClick = { onDeleteKey(key) }, enabled = canEdit) {
+                            Icon(Icons.Filled.DeleteOutline, contentDescription = "Remove ${key.label}")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProviderDialog(
+    existing: UserProvider?,
+    onDismiss: () -> Unit,
+    onSave: (UserProvider) -> Unit
+) {
+    var name by remember(existing?.id) { mutableStateOf(existing?.name.orEmpty()) }
+    var baseUrl by remember(existing?.id) { mutableStateOf(existing?.baseUrl.orEmpty()) }
+    var protocol by remember(existing?.id) { mutableStateOf(existing?.protocol ?: ApiProtocol.OPENAI_COMPATIBLE) }
+    val normalizedUrl = normalizeHttpsBaseUrl(baseUrl)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (existing == null) "Add provider" else "Edit provider") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 440.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Provider name") }
+                )
+                OutlinedTextField(
+                    value = baseUrl,
+                    onValueChange = { baseUrl = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("HTTPS base URL") },
+                    placeholder = { Text("https://api.example.com/v1") },
+                    supportingText = { Text("Use the API's base URL. Super Vision adds the request path.") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
+                )
+                Text("API format", style = MaterialTheme.typography.labelLarge)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ApiProtocol.entries.forEach { option ->
                         FilterChip(
-                            selected = option == provider,
-                            onClick = { onProviderSelected(option) },
+                            selected = protocol == option,
+                            onClick = { protocol = option },
                             label = { Text(option.displayName) },
-                            leadingIcon = if (option == provider) {
+                            leadingIcon = if (protocol == option) {
                                 {
-                                    Icon(
-                                        imageVector = Icons.Filled.Check,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(17.dp)
-                                    )
+                                    Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                                 }
                             } else {
                                 null
@@ -121,189 +499,320 @@ fun SettingsScreen(
                     }
                 }
             }
-        }
-
-        item {
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "Model",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+        },
+        confirmButton = {
+            TextButton(
+                enabled = name.isNotBlank() && normalizedUrl != null,
+                onClick = {
+                    val url = normalizedUrl ?: return@TextButton
+                    onSave(
+                        UserProvider(
+                            id = existing?.id ?: UUID.randomUUID().toString(),
+                            name = name.trim(),
+                            baseUrl = url,
+                            protocol = protocol,
+                            apiKeys = existing?.apiKeys.orEmpty(),
+                            lastSuccessfulApiKeyId = existing?.lastSuccessfulApiKeyId
+                        )
                     )
-                    OutlinedTextField(
-                        value = modelName,
-                        onValueChange = onModelChanged,
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        label = { Text("Model ID") },
-                        supportingText = {
-                            Text("Default model is ${provider.defaultModel}.")
-                        },
-                        shape = RoundedCornerShape(16.dp)
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        provider.suggestedModels.forEach { model ->
-                            FilterChip(
-                                selected = model == modelName,
-                                onClick = { onUseSuggestedModel(model) },
-                                label = { Text(model) },
-                                leadingIcon = if (model == modelName) {
-                                    {
-                                        Icon(
-                                            imageVector = Icons.Filled.Check,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                } else {
-                                    null
-                                }
-                            )
-                        }
-                    }
                 }
-            }
-        }
+            ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
 
-        item {
+@Composable
+private fun ApiKeyDialog(
+    providerName: String,
+    nextKeyNumber: Int,
+    onDismiss: () -> Unit,
+    onSave: (String, String) -> Unit
+) {
+    var label by remember { mutableStateOf("API key $nextKeyNumber") }
+    var value by remember { mutableStateOf("") }
+    var keyVisible by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add key for $providerName") },
+        text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = if (hasApiKey) "API key" else "Connect your API key",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = if (hasApiKey) {
-                            "Paste a replacement key for ${provider.displayName}."
-                        } else {
-                            "Enter the key linked to your provider account."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
                 OutlinedTextField(
-                    value = apiKeyInput,
-                    onValueChange = { apiKeyInput = it },
+                    value = label,
+                    onValueChange = { label = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("${provider.displayName} API key") },
-                    placeholder = { Text("Paste your key") },
-                    visualTransformation = if (keyVisible) {
-                        VisualTransformation.None
-                    } else {
-                        PasswordVisualTransformation()
-                    },
+                    label = { Text("Key label") }
+                )
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = { value = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("API key") },
+                    visualTransformation = if (keyVisible) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     trailingIcon = {
                         IconButton(onClick = { keyVisible = !keyVisible }) {
                             Icon(
-                                imageVector = if (keyVisible) {
-                                    Icons.Filled.VisibilityOff
-                                } else {
-                                    Icons.Filled.Visibility
-                                },
+                                imageVector = if (keyVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
                                 contentDescription = if (keyVisible) "Hide API key" else "Show API key"
                             )
                         }
-                    },
-                    shape = RoundedCornerShape(16.dp)
-                )
-                Button(
-                    onClick = {
-                        if (onSaveApiKey(apiKeyInput)) {
-                            apiKeyInput = ""
-                            keyVisible = false
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = apiKeyInput.isNotBlank(),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Text(if (hasApiKey) "Save new key" else "Save key on this device")
-                }
-                if (hasApiKey) {
-                    OutlinedButton(
-                        onClick = onRemoveApiKey,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Icon(Icons.Filled.DeleteOutline, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Remove saved key")
                     }
-                }
-            }
-        }
-
-        item {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer
                 )
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(9.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Filled.Lock,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                        Spacer(Modifier.width(9.dp))
-                        Text(
-                            text = "Encrypted on this device",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    }
-                    Text(
-                        text = "When you send a message, Super Vision sends your key and conversation directly to the selected provider over HTTPS. The provider's data and billing policies apply.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                }
             }
-        }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = label.isNotBlank() && value.isNotBlank(),
+                onClick = { onSave(label.trim(), value.trim()) }
+            ) { Text("Save key") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
 
+@Composable
+private fun ModelsTab(
+    settings: ProviderSettings,
+    canEdit: Boolean,
+    onSettingsChange: (ProviderSettings) -> Unit
+) {
+    var filteredProviderId by rememberSaveable {
+        mutableStateOf(settings.selectedProviderId ?: settings.providers.firstOrNull()?.id)
+    }
+    var showAddModel by remember { mutableStateOf(false) }
+    var modelToDelete by remember { mutableStateOf<UserModel?>(null) }
+    val provider = settings.providers.firstOrNull { it.id == filteredProviderId }
+        ?: settings.providers.firstOrNull()
+    val providerModels = settings.models.filter { it.providerId == provider?.id }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         item {
-            Row(
-                modifier = Modifier.padding(horizontal = 2.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Info,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .padding(top = 1.dp)
-                        .size(18.dp)
-                )
-                Spacer(Modifier.width(8.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Your models", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 Text(
-                    text = "API usage is billed by your provider. Check model access and pricing before sending messages.",
+                    "Add model IDs available through your provider.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
+        if (settings.providers.isEmpty()) {
+            item { EmptySettingsCard("Add a provider first", "Provider connections are managed in the Provider tab.") }
+        } else {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    settings.providers.forEach { option ->
+                        FilterChip(
+                            selected = option.id == provider?.id,
+                            onClick = { filteredProviderId = option.id },
+                            label = { Text(option.name) },
+                            leadingIcon = if (option.id == provider?.id) {
+                                { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                            } else {
+                                null
+                            }
+                        )
+                    }
+                }
+            }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = provider?.name.orEmpty(),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Button(onClick = { showAddModel = true }, enabled = canEdit, shape = RoundedCornerShape(14.dp)) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Add model")
+                    }
+                }
+            }
+            if (providerModels.isEmpty()) {
+                item { EmptySettingsCard("No models added", "Add a model ID to use this provider for chat.") }
+            } else {
+                items(providerModels, key = UserModel::id) { model ->
+                    ModelRow(
+                        model = model,
+                        selected = settings.selectedModelId == model.id,
+                        canEdit = canEdit,
+                        onSelect = {
+                            onSettingsChange(settings.copy(selectedProviderId = model.providerId, selectedModelId = model.id))
+                        },
+                        onDelete = { modelToDelete = model }
+                    )
+                }
+            }
+        }
     }
+
+    if (showAddModel && provider != null) {
+        AddModelDialog(
+            providerName = provider.name,
+            existingNames = providerModels.map(UserModel::name),
+            onDismiss = { showAddModel = false },
+            onSave = { modelName ->
+                val model = UserModel(UUID.randomUUID().toString(), provider.id, modelName)
+                onSettingsChange(
+                    settings.copy(
+                        models = settings.models + model,
+                        selectedProviderId = provider.id,
+                        selectedModelId = model.id
+                    )
+                )
+                showAddModel = false
+            }
+        )
+    }
+
+    modelToDelete?.let { model ->
+        AlertDialog(
+            onDismissRequest = { modelToDelete = null },
+            title = { Text("Remove ${model.name}?") },
+            text = { Text("This model will be removed from your saved model list.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val remaining = settings.models.filterNot { it.id == model.id }
+                    val nextModel = if (settings.selectedModelId == model.id) {
+                        remaining.firstOrNull()
+                    } else {
+                        remaining.firstOrNull { it.id == settings.selectedModelId }
+                    }
+                    onSettingsChange(
+                        settings.copy(
+                            models = remaining,
+                            selectedProviderId = nextModel?.providerId ?: settings.selectedProviderId,
+                            selectedModelId = nextModel?.id
+                        )
+                    )
+                    modelToDelete = null
+                }) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { modelToDelete = null }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+private fun ModelRow(
+    model: UserModel,
+    selected: Boolean,
+    canEdit: Boolean,
+    onSelect: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            RadioButton(selected = selected, onClick = onSelect, enabled = canEdit)
+            Text(
+                text = model.name,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyLarge
+            )
+            if (selected) Icon(Icons.Filled.Check, contentDescription = "Selected model")
+            IconButton(onClick = onDelete, enabled = canEdit) {
+                Icon(Icons.Filled.DeleteOutline, contentDescription = "Remove ${model.name}")
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddModelDialog(
+    providerName: String,
+    existingNames: List<String>,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    val duplicate = existingNames.any { it.equals(name.trim(), ignoreCase = true) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add model for $providerName") },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Model ID") },
+                supportingText = if (duplicate) {{ Text("This model is already in your list.") }} else null
+            )
+        },
+        confirmButton = {
+            TextButton(
+                enabled = name.isNotBlank() && !duplicate,
+                onClick = { onSave(name.trim()) }
+            ) { Text("Add model") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun ToolsTab() {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 22.dp, vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text("Tools", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Text(
+            "No tools configured yet.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun EmptySettingsCard(title: String, body: String) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+private fun normalizeHttpsBaseUrl(value: String): String? {
+    val url = value.trim().trimEnd('/')
+    val uri = runCatching { URI(url) }.getOrNull() ?: return null
+    val validHttpsEndpoint = uri.scheme.equals("https", ignoreCase = true) &&
+        !uri.host.isNullOrBlank() &&
+        uri.userInfo == null &&
+        uri.query == null &&
+        uri.fragment == null
+    return url.takeIf { validHttpsEndpoint }
 }

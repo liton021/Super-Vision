@@ -10,10 +10,10 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-class EncryptedApiKeyStore(context: Context) {
+class LegacyEncryptedApiKeyStore(context: Context) {
     private val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
-    fun saveApiKey(provider: AiProvider, apiKey: String) {
+    fun saveApiKey(provider: LegacyAiProvider, apiKey: String) {
         require(apiKey.isNotBlank()) { "API key cannot be empty" }
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
@@ -26,7 +26,7 @@ class EncryptedApiKeyStore(context: Context) {
         preferences.edit().putString(apiKeyPreference(provider), encodedValue).apply()
     }
 
-    fun getApiKey(provider: AiProvider): String? {
+    fun getApiKey(provider: LegacyAiProvider): String? {
         val encodedValue = preferences.getString(apiKeyPreference(provider), null) ?: return null
         val parts = encodedValue.split(IV_SEPARATOR, limit = 2)
         if (parts.size != 2) {
@@ -46,26 +46,26 @@ class EncryptedApiKeyStore(context: Context) {
         }
     }
 
-    fun removeApiKey(provider: AiProvider) {
+    fun removeApiKey(provider: LegacyAiProvider) {
         preferences.edit().remove(apiKeyPreference(provider)).apply()
     }
 
-    fun hasApiKey(provider: AiProvider): Boolean =
+    fun hasApiKey(provider: LegacyAiProvider): Boolean =
         preferences.contains(apiKeyPreference(provider)) && getApiKey(provider) != null
 
-    fun getSelectedProvider(): AiProvider =
-        AiProvider.fromPreferenceId(preferences.getString(SELECTED_PROVIDER, null))
+    fun getSelectedProvider(): LegacyAiProvider =
+        LegacyAiProvider.fromPreferenceId(preferences.getString(SELECTED_PROVIDER, null))
 
-    fun saveSelectedProvider(provider: AiProvider) {
+    fun saveSelectedProvider(provider: LegacyAiProvider) {
         preferences.edit().putString(SELECTED_PROVIDER, provider.preferenceId).apply()
     }
 
-    fun getModel(provider: AiProvider): String =
+    fun getModel(provider: LegacyAiProvider): String =
         preferences.getString(modelPreference(provider), null)
             ?.takeIf(String::isNotBlank)
             ?: provider.defaultModel
 
-    fun saveModel(provider: AiProvider, model: String) {
+    fun saveModel(provider: LegacyAiProvider, model: String) {
         preferences.edit().putString(modelPreference(provider), model.trim()).apply()
     }
 
@@ -96,9 +96,19 @@ class EncryptedApiKeyStore(context: Context) {
         load(null)
     }
 
-    private fun apiKeyPreference(provider: AiProvider): String = "api_key_${provider.preferenceId}"
+    fun clearLegacyData() {
+        preferences.edit().apply {
+            LegacyAiProvider.entries.forEach { provider ->
+                remove(apiKeyPreference(provider))
+                remove(modelPreference(provider))
+            }
+            remove(SELECTED_PROVIDER)
+        }.apply()
+    }
 
-    private fun modelPreference(provider: AiProvider): String = "model_${provider.preferenceId}"
+    private fun apiKeyPreference(provider: LegacyAiProvider): String = "api_key_${provider.preferenceId}"
+
+    private fun modelPreference(provider: LegacyAiProvider): String = "model_${provider.preferenceId}"
 
     private companion object {
         const val PREFERENCES_NAME = "super_vision_private_settings"

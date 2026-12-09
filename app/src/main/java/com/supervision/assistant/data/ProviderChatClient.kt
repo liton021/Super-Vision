@@ -1,6 +1,7 @@
 package com.supervision.assistant.data
 
 import android.net.Uri
+import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -9,22 +10,64 @@ import java.net.URL
 
 object ProviderChatClient {
     fun reply(
-        provider: AiProvider,
+        provider: UserProvider,
+        apiKeys: List<ProviderApiKey>,
+        model: String,
+        conversation: List<ChatMessage>
+    ): ProviderReply {
+        require(model.isNotBlank()) { "Choose a model before sending a message" }
+        if (apiKeys.isEmpty()) throw IOException("Add an API key for ${provider.name} in Settings")
+
+        val orderedKeys = apiKeys.sortedBy { if (it.id == provider.lastSuccessfulApiKeyId) 0 else 1 }
+        var lastException: Exception? = null
+        for (apiKey in orderedKeys) {
+            try {
+                return ProviderReply(
+                    text = request(provider, apiKey.value, model, conversation),
+                    apiKeyId = apiKey.id
+                )
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: Exception) {
+                lastException = exception
+            }
+        }
+
+        val detail = lastException?.localizedMessage?.takeIf(String::isNotBlank)
+            ?: "Check the endpoint, model, and saved API keys."
+        val sensitiveValues = orderedKeys.map(ProviderApiKey::value) + provider.baseUrl
+        val redactedDetail = sensitiveValues
+            .filter(String::isNotBlank)
+            .fold(detail) { message, value -> message.replace(value, "[redacted]") }
+        throw IOException(
+            "All ${orderedKeys.size} API keys for ${provider.name} failed. $redactedDetail",
+            lastException
+        )
+    }
+
+    private fun request(
+        provider: UserProvider,
         apiKey: String,
         model: String,
         conversation: List<ChatMessage>
     ): String {
-        val request = buildRequest(provider, model, conversation)
-        val connection = URL(endpoint(provider, model)).openConnection() as HttpURLConnection
+        val endpoint = endpoint(provider, model)
+        val requestUrl = URL(endpoint)
+        require(requestUrl.protocol.equals("https", ignoreCase = true)) {
+            "Provider endpoints must use HTTPS"
+        }
+        val request = buildRequest(provider.protocol, model, conversation)
+        val connection = requestUrl.openConnection() as HttpURLConnection
 
         try {
             connection.requestMethod = "POST"
             connection.connectTimeout = CONNECT_TIMEOUT_MILLIS
             connection.readTimeout = READ_TIMEOUT_MILLIS
+            connection.instanceFollowRedirects = false
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
             connection.setRequestProperty("Accept", "application/json")
-            setProviderHeaders(connection, provider, apiKey)
+            setProviderHeaders(connection, provider.protocol, apiKey)
 
             connection.outputStream.use { output ->
                 output.write(request.toString().toByteArray(Charsets.UTF_8))
@@ -37,93 +80,101 @@ object ProviderChatClient {
                 connection.errorStream
             }
             val responseBody = responseStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-
             if (statusCode !in 200..299) {
                 throw IOException(errorMessage(responseBody, statusCode))
             }
-
-            return parseReply(provider, responseBody)
+            return parseReply(provider.protocol, responseBody)
         } finally {
             connection.disconnect()
         }
     }
 
     private fun buildRequest(
-        provider: AiProvider,
+        protocol: ApiProtocol,
         model: String,
         conversation: List<ChatMessage>
-    ): JSONObject = when (provider) {
-        AiProvider.OPENAI -> JSONObject()
-            .put("model", model)
-            .put("max_completion_tokens", MAX_RESPONSE_TOKENS)
-            .put("messages", JSONArray().apply {
-                conversation
-                    .filterNot(ChatMessage::isError)
-                    .forEach { message ->
-                        put(
-                            JSONObject()
-                                .put("role", if (message.role == MessageRole.USER) "user" else "assistant")
-                                .put("content", message.content)
-                        )
-                    }
-            })
-
-        AiProvider.ANTHROPIC -> JSONObject()
+    ): JSONObject = when (protocol) {
+        ApiProtocol.OPENAI_COMPATIBLE -> JSONObject()
             .put("model", model)
             .put("max_tokens", MAX_RESPONSE_TOKENS)
-            .put("messages", JSONArray().apply {
-                conversation
-                    .filterNot(ChatMessage::isError)
-                    .forEach { message ->
-                        put(
-                            JSONObject()
-                                .put("role", if (message.role == MessageRole.USER) "user" else "assistant")
-                                .put("content", message.content)
-                        )
-                    }
-            })
+            .put("messages", openAiMessages(conversation))
 
-        AiProvider.GEMINI -> JSONObject()
+        ApiProtocol.ANTHROPIC -> JSONObject()
+            .put("model", model)
+            .put("max_tokens", MAX_RESPONSE_TOKENS)
+            .put("messages", openAiMessages(conversation))
+
+        ApiProtocol.GEMINI -> JSONObject()
             .put("generationConfig", JSONObject().put("maxOutputTokens", MAX_RESPONSE_TOKENS))
             .put("contents", JSONArray().apply {
-                conversation
-                    .filterNot(ChatMessage::isError)
-                    .forEach { message ->
-                        put(
-                            JSONObject()
-                                .put("role", if (message.role == MessageRole.USER) "user" else "model")
-                                .put("parts", JSONArray().put(JSONObject().put("text", message.content)))
-                        )
-                    }
+                conversation.filterNot(ChatMessage::isError).forEach { message ->
+                    put(
+                        JSONObject()
+                            .put("role", if (message.role == MessageRole.USER) "user" else "model")
+                            .put("parts", JSONArray().put(JSONObject().put("text", message.content)))
+                    )
+                }
             })
     }
 
-    private fun endpoint(provider: AiProvider, model: String): String = when (provider) {
-        AiProvider.OPENAI -> "https://api.openai.com/v1/chat/completions"
-        AiProvider.ANTHROPIC -> "https://api.anthropic.com/v1/messages"
-        AiProvider.GEMINI -> "https://generativelanguage.googleapis.com/v1beta/models/${Uri.encode(model)}:generateContent"
-    }
-
-    private fun setProviderHeaders(connection: HttpURLConnection, provider: AiProvider, apiKey: String) {
-        when (provider) {
-            AiProvider.OPENAI -> connection.setRequestProperty("Authorization", "Bearer $apiKey")
-            AiProvider.ANTHROPIC -> {
-                connection.setRequestProperty("x-api-key", apiKey)
-                connection.setRequestProperty("anthropic-version", "2023-06-01")
-            }
-            AiProvider.GEMINI -> connection.setRequestProperty("x-goog-api-key", apiKey)
+    private fun openAiMessages(conversation: List<ChatMessage>) = JSONArray().apply {
+        conversation.filterNot(ChatMessage::isError).forEach { message ->
+            put(
+                JSONObject()
+                    .put("role", if (message.role == MessageRole.USER) "user" else "assistant")
+                    .put("content", message.content)
+            )
         }
     }
 
-    private fun parseReply(provider: AiProvider, body: String): String {
+    private fun endpoint(provider: UserProvider, model: String): String {
+        val baseUrl = provider.baseUrl.trim().trimEnd('/')
+        return when (provider.protocol) {
+            ApiProtocol.OPENAI_COMPATIBLE -> if (baseUrl.endsWith("/chat/completions")) {
+                baseUrl
+            } else {
+                "$baseUrl/chat/completions"
+            }
+
+            ApiProtocol.ANTHROPIC -> if (baseUrl.endsWith("/messages")) {
+                baseUrl
+            } else {
+                "$baseUrl/messages"
+            }
+
+            ApiProtocol.GEMINI -> if (baseUrl.contains("{model}")) {
+                baseUrl.replace("{model}", Uri.encode(model))
+            } else {
+                "$baseUrl/models/${Uri.encode(model)}:generateContent"
+            }
+        }
+    }
+
+    private fun setProviderHeaders(
+        connection: HttpURLConnection,
+        protocol: ApiProtocol,
+        apiKey: String
+    ) {
+        when (protocol) {
+            ApiProtocol.OPENAI_COMPATIBLE -> connection.setRequestProperty("Authorization", "Bearer $apiKey")
+            ApiProtocol.ANTHROPIC -> {
+                connection.setRequestProperty("x-api-key", apiKey)
+                connection.setRequestProperty("anthropic-version", ANTHROPIC_API_VERSION)
+            }
+            ApiProtocol.GEMINI -> connection.setRequestProperty("x-goog-api-key", apiKey)
+        }
+    }
+
+    private fun parseReply(protocol: ApiProtocol, body: String): String {
         val response = JSONObject(body)
-        val text = when (provider) {
-            AiProvider.OPENAI -> response
+        val text = when (protocol) {
+            ApiProtocol.OPENAI_COMPATIBLE -> response
                 .getJSONArray("choices")
                 .getJSONObject(0)
                 .getJSONObject("message")
                 .optString("content")
-            AiProvider.ANTHROPIC -> response
+
+            ApiProtocol.ANTHROPIC -> response
                 .getJSONArray("content")
                 .let { blocks ->
                     (0 until blocks.length()).mapNotNull { index ->
@@ -133,7 +184,8 @@ object ProviderChatClient {
                             ?.takeIf(String::isNotBlank)
                     }.joinToString("\n")
                 }
-            AiProvider.GEMINI -> response
+
+            ApiProtocol.GEMINI -> response
                 .getJSONArray("candidates")
                 .getJSONObject(0)
                 .getJSONObject("content")
@@ -167,4 +219,5 @@ object ProviderChatClient {
     private const val READ_TIMEOUT_MILLIS = 90_000
     private const val MAX_RESPONSE_TOKENS = 2048
     private const val MAX_ERROR_MESSAGE_LENGTH = 500
+    private const val ANTHROPIC_API_VERSION = "2023-06-01"
 }

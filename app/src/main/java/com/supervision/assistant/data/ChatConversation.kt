@@ -3,7 +3,7 @@ package com.supervision.assistant.data
 data class ChatConversation(
     val id: String,
     val title: String,
-    val provider: AiProvider,
+    val providerId: String,
     val model: String,
     val createdAt: Long,
     val updatedAt: Long,

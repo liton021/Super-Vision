@@ -44,6 +44,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,7 +67,6 @@ import androidx.compose.ui.unit.sp
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownColor
 import com.mikepenz.markdown.model.markdownAnimations
-import com.supervision.assistant.data.AiProvider
 import com.supervision.assistant.data.ChatMessage
 import com.supervision.assistant.data.MessageRole
 import com.supervision.assistant.data.ModelChoice
@@ -75,7 +75,9 @@ import com.supervision.assistant.data.ModelChoice
 fun AssistantScreen(
     modifier: Modifier = Modifier,
     greeting: String,
-    provider: AiProvider,
+    providerId: String?,
+    modelId: String?,
+    providerName: String,
     modelName: String,
     models: List<ModelChoice>,
     messages: List<ChatMessage>,
@@ -84,6 +86,7 @@ fun AssistantScreen(
     onDraftChange: (String) -> Unit,
     onModelSelected: (ModelChoice) -> Unit,
     onSend: () -> Unit,
+    onOpenSettings: () -> Unit,
     contentPadding: PaddingValues
 ) {
     var showModelSheet by remember { mutableStateOf(false) }
@@ -162,6 +165,7 @@ fun AssistantScreen(
         PromptComposer(
             draft = draft,
             modelName = modelName,
+            providerName = providerName,
             isSending = isSending,
             onDraftChange = onDraftChange,
             onOpenModels = { showModelSheet = true },
@@ -171,10 +175,11 @@ fun AssistantScreen(
 
     if (showModelSheet) {
         ModelSheet(
-            currentProvider = provider,
-            currentModel = modelName,
+            currentProviderId = providerId,
+            currentModelId = modelId,
             models = models,
             onModelSelected = onModelSelected,
+            onOpenSettings = onOpenSettings,
             onDismiss = { showModelSheet = false }
         )
     }
@@ -202,6 +207,7 @@ fun BrandMark(modifier: Modifier = Modifier, size: Dp = 42.dp) {
 private fun PromptComposer(
     draft: String,
     modelName: String,
+    providerName: String,
     isSending: Boolean,
     onDraftChange: (String) -> Unit,
     onOpenModels: () -> Unit,
@@ -209,6 +215,11 @@ private fun PromptComposer(
 ) {
     var promptFocused by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
+    val modelActionDescription = if (providerName.isBlank()) {
+        "Choose a provider and model in Settings"
+    } else {
+        "Choose a model from ${providerName}. Current model ${modelName.ifBlank { "none selected" }}"
+    }
 
     Column(
         modifier = Modifier
@@ -235,7 +246,6 @@ private fun PromptComposer(
                     modifier = Modifier
                         .fillMaxWidth()
                         .onFocusChanged { promptFocused = it.isFocused },
-                    label = { Text("Message") },
                     placeholder = { Text("Ask anything") },
                     minLines = 2,
                     maxLines = 5,
@@ -267,23 +277,13 @@ private fun PromptComposer(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Tune,
-                                contentDescription = "Select model. Current model $modelName",
+                                contentDescription = modelActionDescription,
                                 tint = colors.onPrimary,
                                 modifier = Modifier.size(19.dp)
                             )
                         }
                     }
-                    Text(
-                        text = modelName,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(start = 4.dp),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.weight(1f))
                     FilledIconButton(
                         onClick = onSend,
                         enabled = draft.isNotBlank() && !isSending,
@@ -313,10 +313,11 @@ private fun PromptComposer(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ModelSheet(
-    currentProvider: AiProvider,
-    currentModel: String,
+    currentProviderId: String?,
+    currentModelId: String?,
     models: List<ModelChoice>,
     onModelSelected: (ModelChoice) -> Unit,
+    onOpenSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
     ModalBottomSheet(
@@ -343,63 +344,78 @@ private fun ModelSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(12.dp))
-            LazyColumn(
-                modifier = Modifier.heightIn(max = 420.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-                contentPadding = PaddingValues(bottom = 8.dp)
-            ) {
-                models.groupBy { it.provider }.forEach { (modelProvider, choices) ->
-                    item(key = "provider-${modelProvider.preferenceId}") {
-                        Text(
-                            text = modelProvider.displayName,
-                            modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 5.dp),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    items(
-                        items = choices,
-                        key = { "${it.provider.preferenceId}-${it.model}" }
-                    ) { choice ->
-                        val selected = choice.provider == currentProvider && choice.model == currentModel
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    if (selected) MaterialTheme.colorScheme.primaryContainer
-                                    else Color.Transparent
-                                )
-                                .selectable(
-                                    selected = selected,
-                                    role = Role.RadioButton,
-                                    onClick = {
-                                        onModelSelected(choice)
-                                        onDismiss()
+            if (models.isEmpty()) {
+                Text(
+                    text = "Add a provider and model in Settings to get started.",
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                TextButton(onClick = {
+                    onDismiss()
+                    onOpenSettings()
+                }) {
+                    Text("Open Settings")
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 420.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    contentPadding = PaddingValues(bottom = 8.dp)
+                ) {
+                    models.groupBy { it.providerId }.forEach { (providerId, choices) ->
+                        item(key = "provider-$providerId") {
+                            Text(
+                                text = choices.firstOrNull()?.providerName.orEmpty(),
+                                modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 5.dp),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        items(
+                            items = choices,
+                            key = { it.modelId }
+                        ) { choice ->
+                            val selected = choice.providerId == currentProviderId && choice.modelId == currentModelId
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (selected) MaterialTheme.colorScheme.primaryContainer
+                                        else Color.Transparent
+                                    )
+                                    .selectable(
+                                        selected = selected,
+                                        role = Role.RadioButton,
+                                        onClick = {
+                                            onModelSelected(choice)
+                                            onDismiss()
+                                        }
+                                    )
+                                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = choice.modelName,
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
                                     }
                                 )
-                                .padding(horizontal = 14.dp, vertical = 13.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = choice.model,
-                                modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
-                            )
-                            if (selected) {
-                                Icon(
-                                    imageVector = Icons.Filled.Check,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
                             }
                         }
                     }

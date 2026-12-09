@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Settings
@@ -33,8 +32,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -57,17 +54,19 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.supervision.assistant.data.AiProvider
 import com.supervision.assistant.data.ChatConversation
 import com.supervision.assistant.data.ChatMessage
-import com.supervision.assistant.data.EncryptedApiKeyStore
+import com.supervision.assistant.data.LegacyEncryptedApiKeyStore
 import com.supervision.assistant.data.EncryptedConversationStore
+import com.supervision.assistant.data.EncryptedProviderSettingsStore
 import com.supervision.assistant.data.MessageRole
 import com.supervision.assistant.data.ModelChoice
 import com.supervision.assistant.data.ProviderChatClient
+import com.supervision.assistant.data.ProviderSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -79,27 +78,25 @@ import java.util.UUID
 
 private enum class AppDestination {
     ASSISTANT,
-    SKILLS,
     SETTINGS
 }
 
 @Composable
 fun SuperVisionApp() {
-    val context = LocalContext.current
-    val apiKeyStore = remember { EncryptedApiKeyStore(context.applicationContext) }
-    val conversationStore = remember { EncryptedConversationStore(context.applicationContext) }
+    val context = LocalContext.current.applicationContext
+    val legacyApiKeyStore = remember { LegacyEncryptedApiKeyStore(context) }
+    val providerSettingsStore = remember { EncryptedProviderSettingsStore(context) }
+    val conversationStore = remember { EncryptedConversationStore(context) }
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val providerSettingsWrites = remember { Channel<ProviderSettings>(Channel.CONFLATED) }
+    val providerSettingsState = remember { mutableStateOf(ProviderSettings()) }
+    val conversationHistoryLoaded = remember { CompletableDeferred<Unit>() }
+    val providerSettingsLoaded = remember { CompletableDeferred<Unit>() }
 
     var destination by rememberSaveable { mutableStateOf(AppDestination.ASSISTANT) }
-    var selectedProvider by rememberSaveable { mutableStateOf(apiKeyStore.getSelectedProvider()) }
-    var hasApiKey by remember(selectedProvider) {
-        mutableStateOf(apiKeyStore.hasApiKey(selectedProvider))
-    }
-    var modelName by rememberSaveable {
-        mutableStateOf(apiKeyStore.getModel(apiKeyStore.getSelectedProvider()))
-    }
+    var selectedSettingsTab by rememberSaveable { mutableStateOf(SETTINGS_PROVIDER_TAB) }
     var draft by rememberSaveable { mutableStateOf("") }
     var messages by remember { mutableStateOf(emptyList<ChatMessage>()) }
     var isSending by remember { mutableStateOf(false) }
@@ -107,7 +104,44 @@ fun SuperVisionApp() {
     var activeConversationId by remember { mutableStateOf<String?>(null) }
     var greeting by remember { mutableStateOf(greetingForCurrentTime()) }
     var canPersistConversationHistory by remember { mutableStateOf(true) }
-    val conversationHistoryLoaded = remember { CompletableDeferred<Unit>() }
+    var canPersistProviderSettings by remember { mutableStateOf(false) }
+    var isProviderSettingsLoaded by remember { mutableStateOf(false) }
+
+    val providerSettings by providerSettingsState
+
+    LaunchedEffect(Unit) {
+        val result = try {
+            Result.success(
+                withContext(Dispatchers.IO) {
+                    providerSettingsStore.loadOrMigrate(legacyApiKeyStore)
+                }
+            )
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            Result.failure(exception)
+        }
+        result.onSuccess { providerSettingsState.value = it }
+        canPersistProviderSettings = result.isSuccess
+        isProviderSettingsLoaded = true
+        providerSettingsLoaded.complete(Unit)
+        if (result.isFailure) {
+            snackbarHostState.showSnackbar("Saved provider settings could not be loaded")
+        }
+    }
+
+    LaunchedEffect(providerSettingsWrites) {
+        for (settings in providerSettingsWrites) {
+            try {
+                withContext(Dispatchers.IO) { providerSettingsStore.save(settings) }
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (_: Exception) {
+                canPersistProviderSettings = false
+                snackbarHostState.showSnackbar("Provider settings could not be saved")
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         val result = try {
@@ -132,18 +166,40 @@ fun SuperVisionApp() {
         }
     }
 
-    val availableModels = remember(selectedProvider, modelName) {
-        AiProvider.entries.flatMap { provider ->
-            (listOf(apiKeyStore.getModel(provider)) + provider.suggestedModels)
-                .distinct()
-                .map { model -> ModelChoice(provider, model) }
+    fun updateProviderSettings(updated: ProviderSettings) {
+        if (!isProviderSettingsLoaded || !canPersistProviderSettings) {
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar("Provider settings are not ready to edit")
+            }
+            return
         }
+        providerSettingsState.value = updated
+        providerSettingsWrites.trySend(updated)
+    }
+
+    val availableModels = remember(providerSettings.providers, providerSettings.models) {
+        providerSettings.models.mapNotNull { model ->
+            providerSettings.providers.firstOrNull { it.id == model.providerId }?.let { provider ->
+                ModelChoice(
+                    providerId = provider.id,
+                    providerName = provider.name,
+                    modelId = model.id,
+                    modelName = model.name
+                )
+            }
+        }
+    }
+    val activeProvider = providerSettings.providers.firstOrNull {
+        it.id == providerSettings.selectedProviderId
+    }
+    val activeModel = providerSettings.models.firstOrNull {
+        it.id == providerSettings.selectedModelId && it.providerId == activeProvider?.id
     }
 
     suspend fun persistConversation(
         updatedMessages: List<ChatMessage>,
-        conversationProvider: AiProvider,
-        conversationModel: String
+        providerId: String,
+        model: String
     ) {
         if (updatedMessages.isEmpty()) return
         val now = System.currentTimeMillis()
@@ -158,8 +214,8 @@ fun SuperVisionApp() {
         val conversation = ChatConversation(
             id = existing?.id ?: UUID.randomUUID().toString(),
             title = firstUserText.ifEmpty { "New chat" },
-            provider = conversationProvider,
-            model = conversationModel,
+            providerId = providerId,
+            model = model,
             createdAt = existing?.createdAt ?: now,
             updatedAt = now,
             messages = updatedMessages
@@ -181,61 +237,82 @@ fun SuperVisionApp() {
     fun sendPrompt(prompt: String) {
         val cleanPrompt = prompt.trim()
         if (cleanPrompt.isEmpty() || isSending) return
-        if (modelName.isBlank()) {
-            coroutineScope.launch {
-                snackbarHostState.showSnackbar("Enter a model ID in Settings before sending")
-            }
-            destination = AppDestination.SETTINGS
-            return
-        }
-
-        val requestProvider = selectedProvider
-        val requestModel = modelName
         isSending = true
 
         coroutineScope.launch {
+            var requestProviderId: String? = null
+            var requestModel: String? = null
             try {
+                providerSettingsLoaded.await()
                 conversationHistoryLoaded.await()
-                val apiKey = withContext(Dispatchers.IO) {
-                    apiKeyStore.getApiKey(requestProvider)
+                val settings = providerSettingsState.value
+                val provider = settings.providers.firstOrNull { it.id == settings.selectedProviderId }
+                val model = settings.models.firstOrNull {
+                    it.id == settings.selectedModelId && it.providerId == provider?.id
                 }
-                if (apiKey.isNullOrBlank()) {
+                if (provider == null) {
                     destination = AppDestination.SETTINGS
-                    snackbarHostState.showSnackbar(
-                        if (hasApiKey) {
-                            "The saved ${requestProvider.displayName} key could not be read. Save it again."
-                        } else {
-                            "Add a ${requestProvider.displayName} API key to start chatting"
-                        }
-                    )
+                    selectedSettingsTab = SETTINGS_PROVIDER_TAB
+                    snackbarHostState.showSnackbar("Add a provider in Settings before sending a message")
                     return@launch
                 }
+                if (model == null) {
+                    destination = AppDestination.SETTINGS
+                    selectedSettingsTab = SETTINGS_MODELS_TAB
+                    snackbarHostState.showSnackbar("Add or select a model in Settings before sending a message")
+                    return@launch
+                }
+                if (provider.apiKeys.isEmpty()) {
+                    destination = AppDestination.SETTINGS
+                    selectedSettingsTab = SETTINGS_PROVIDER_TAB
+                    snackbarHostState.showSnackbar("Add an API key for ${provider.name} in Settings")
+                    return@launch
+                }
+                requestProviderId = provider.id
+                requestModel = model.name
 
-                val conversation = messages + ChatMessage(MessageRole.USER, cleanPrompt)
-                messages = conversation
+                val requestConversation = messages + ChatMessage(MessageRole.USER, cleanPrompt)
+                messages = requestConversation
                 draft = ""
-                persistConversation(conversation, requestProvider, requestModel)
+                persistConversation(requestConversation, provider.id, model.name)
 
                 val reply = withContext(Dispatchers.IO) {
                     ProviderChatClient.reply(
-                        provider = requestProvider,
-                        apiKey = apiKey,
-                        model = requestModel,
-                        conversation = conversation
+                        provider = provider,
+                        apiKeys = provider.apiKeys,
+                        model = model.name,
+                        conversation = requestConversation
                     )
                 }
-                val withReply = conversation + ChatMessage(MessageRole.ASSISTANT, reply)
+                val withReply = requestConversation + ChatMessage(MessageRole.ASSISTANT, reply.text)
                 messages = withReply
-                persistConversation(withReply, requestProvider, requestModel)
+                persistConversation(withReply, provider.id, model.name)
+
+                val latestSettings = providerSettingsState.value
+                updateProviderSettings(
+                    latestSettings.copy(
+                        providers = latestSettings.providers.map { currentProvider ->
+                            if (currentProvider.id == provider.id) {
+                                currentProvider.copy(lastSuccessfulApiKeyId = reply.apiKeyId)
+                            } else {
+                                currentProvider
+                            }
+                        }
+                    )
+                )
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
-                val message = exception.localizedMessage
+                val errorMessage = exception.localizedMessage
                     ?.takeIf(String::isNotBlank)
                     ?: "The request could not be completed. Check your connection and provider settings."
-                val withError = messages + ChatMessage(MessageRole.ASSISTANT, message, isError = true)
-                messages = withError
-                persistConversation(withError, requestProvider, requestModel)
+                val errorMessages = messages + ChatMessage(MessageRole.ASSISTANT, errorMessage, isError = true)
+                messages = errorMessages
+                val providerId = requestProviderId
+                val model = requestModel
+                if (providerId != null && model != null) {
+                    persistConversation(errorMessages, providerId, model)
+                }
             } finally {
                 isSending = false
             }
@@ -252,14 +329,36 @@ fun SuperVisionApp() {
 
     fun openConversation(conversation: ChatConversation) {
         if (isSending) return
-        messages = conversation.messages
-        draft = ""
-        activeConversationId = conversation.id
-        selectedProvider = conversation.provider
-        apiKeyStore.saveSelectedProvider(conversation.provider)
-        modelName = conversation.model
-        apiKeyStore.saveModel(conversation.provider, conversation.model)
-        destination = AppDestination.ASSISTANT
+        coroutineScope.launch {
+            providerSettingsLoaded.await()
+            messages = conversation.messages
+            draft = ""
+            activeConversationId = conversation.id
+            val settings = providerSettingsState.value
+            val providerExists = settings.providers.any { it.id == conversation.providerId }
+            val model = settings.models.firstOrNull {
+                it.providerId == conversation.providerId && it.name == conversation.model
+            }
+            if (providerExists) {
+                updateProviderSettings(
+                    settings.copy(
+                        selectedProviderId = conversation.providerId,
+                        selectedModelId = model?.id
+                    )
+                )
+                if (model == null) {
+                    selectedSettingsTab = SETTINGS_MODELS_TAB
+                    snackbarHostState.showSnackbar("This chat's model was removed. Select a model in Settings to continue.")
+                }
+            } else {
+                updateProviderSettings(
+                    settings.copy(selectedProviderId = null, selectedModelId = null)
+                )
+                selectedSettingsTab = SETTINGS_PROVIDER_TAB
+                snackbarHostState.showSnackbar("This chat's provider was removed. Add it again in Settings to continue.")
+            }
+            destination = AppDestination.ASSISTANT
+        }
     }
 
     ModalNavigationDrawer(
@@ -272,12 +371,9 @@ fun SuperVisionApp() {
                     openConversation(conversation)
                     coroutineScope.launch { drawerState.close() }
                 },
-                onOpenSkills = {
-                    destination = AppDestination.SKILLS
-                    coroutineScope.launch { drawerState.close() }
-                },
                 onOpenSettings = {
                     destination = AppDestination.SETTINGS
+                    selectedSettingsTab = SETTINGS_PROVIDER_TAB
                     coroutineScope.launch { drawerState.close() }
                 }
             )
@@ -300,71 +396,45 @@ fun SuperVisionApp() {
             when (destination) {
                 AppDestination.ASSISTANT -> AssistantScreen(
                     greeting = greeting,
-                    provider = selectedProvider,
-                    modelName = modelName,
+                    providerId = activeProvider?.id,
+                    modelId = activeModel?.id,
+                    providerName = activeProvider?.name.orEmpty(),
+                    modelName = activeModel?.name.orEmpty(),
                     models = availableModels,
                     messages = messages,
                     draft = draft,
                     isSending = isSending,
                     onDraftChange = { draft = it },
                     onModelSelected = { choice ->
-                        selectedProvider = choice.provider
-                        apiKeyStore.saveSelectedProvider(choice.provider)
-                        modelName = choice.model
-                        apiKeyStore.saveModel(choice.provider, choice.model)
+                        updateProviderSettings(
+                            providerSettingsState.value.copy(
+                                selectedProviderId = choice.providerId,
+                                selectedModelId = choice.modelId
+                            )
+                        )
                     },
                     onSend = { sendPrompt(draft) },
+                    onOpenSettings = {
+                        destination = AppDestination.SETTINGS
+                        selectedSettingsTab = SETTINGS_PROVIDER_TAB
+                    },
                     contentPadding = contentPadding
-                )
-
-                AppDestination.SKILLS -> SkillsScreen(
-                    contentPadding = contentPadding,
-                    onSelectSkill = { prompt ->
-                        draft = prompt
-                        destination = AppDestination.ASSISTANT
-                    }
                 )
 
                 AppDestination.SETTINGS -> SettingsScreen(
                     contentPadding = contentPadding,
-                    provider = selectedProvider,
-                    modelName = modelName,
-                    hasApiKey = hasApiKey,
-                    onProviderSelected = { provider ->
-                        selectedProvider = provider
-                        apiKeyStore.saveSelectedProvider(provider)
-                        modelName = apiKeyStore.getModel(provider)
-                    },
-                    onModelChanged = { model ->
-                        modelName = model
-                        apiKeyStore.saveModel(selectedProvider, model)
-                    },
-                    onUseSuggestedModel = { model ->
-                        modelName = model
-                        apiKeyStore.saveModel(selectedProvider, model)
-                    },
-                    onSaveApiKey = { apiKey ->
-                        try {
-                            apiKeyStore.saveApiKey(selectedProvider, apiKey.trim())
-                            hasApiKey = true
-                            coroutineScope.launch {
-                                snackbarHostState.showSnackbar("${selectedProvider.displayName} key saved on this device")
-                            }
-                            true
-                        } catch (exception: Exception) {
-                            coroutineScope.launch {
-                                snackbarHostState.showSnackbar(
-                                    exception.localizedMessage ?: "The API key could not be saved"
-                                )
-                            }
-                            false
-                        }
-                    },
-                    onRemoveApiKey = {
-                        apiKeyStore.removeApiKey(selectedProvider)
-                        hasApiKey = false
-                        coroutineScope.launch {
-                            snackbarHostState.showSnackbar("API key removed")
+                    settings = providerSettings,
+                    initialTab = selectedSettingsTab,
+                    isLoaded = isProviderSettingsLoaded,
+                    canEdit = canPersistProviderSettings && isProviderSettingsLoaded,
+                    onTabSelected = { selectedSettingsTab = it },
+                    onSettingsChange = ::updateProviderSettings,
+                    onSelectSkill = { prompt ->
+                        if (!isSending) {
+                            messages = emptyList()
+                            activeConversationId = null
+                            draft = prompt
+                            destination = AppDestination.ASSISTANT
                         }
                     }
                 )
@@ -378,7 +448,6 @@ private fun HistoryDrawer(
     conversations: List<ChatConversation>,
     activeConversationId: String?,
     onOpenConversation: (ChatConversation) -> Unit,
-    onOpenSkills: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     ModalDrawerSheet(
@@ -406,7 +475,7 @@ private fun HistoryDrawer(
 
             Text(
                 text = "Chat history",
-                modifier = Modifier.padding(start = 10.dp, top = 12.dp, bottom = 6.dp),
+                modifier = Modifier.padding(start = 10.dp, top = 14.dp, bottom = 6.dp),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -436,25 +505,8 @@ private fun HistoryDrawer(
                 }
             }
 
-            NavigationDrawerItem(
-                label = { Text("Skills") },
-                selected = false,
-                onClick = onOpenSkills,
-                icon = {
-                    Icon(
-                        imageVector = Icons.Filled.AutoAwesome,
-                        contentDescription = null,
-                        modifier = Modifier.size(21.dp)
-                    )
-                },
-                shape = RoundedCornerShape(14.dp),
-                colors = NavigationDrawerItemDefaults.colors(
-                    unselectedContainerColor = Color.Transparent
-                )
-            )
-
             HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                color = MaterialTheme.colorScheme.outlineVariant,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
             )
 
@@ -472,13 +524,13 @@ private fun HistoryDrawer(
                 )
                 FilledTonalIconButton(
                     onClick = onOpenSettings,
-                    modifier = Modifier.size(40.dp),
+                    modifier = Modifier.size(48.dp),
                     shape = CircleShape
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Settings,
                         contentDescription = "Open settings",
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(23.dp)
                     )
                 }
             }
@@ -606,7 +658,7 @@ private fun AppTopBar(
             }
             Spacer(Modifier.width(12.dp))
             Text(
-                text = if (destination == AppDestination.SETTINGS) "Settings" else "Skills",
+                text = "Settings",
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
