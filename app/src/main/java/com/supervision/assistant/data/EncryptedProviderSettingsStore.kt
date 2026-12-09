@@ -67,7 +67,9 @@ class EncryptedProviderSettingsStore(context: Context) {
             UserModel(
                 id = "${provider.id}-default-model",
                 providerId = provider.id,
-                name = legacyStore.getModel(legacyProvider)
+                name = legacyStore.getModel(legacyProvider),
+                isFavorite = true,
+                isManual = true
             )
         }
         val selectedProviderId = legacyStore.getSelectedProvider()
@@ -128,6 +130,8 @@ class EncryptedProviderSettingsStore(context: Context) {
                         .put("id", model.id)
                         .put("providerId", model.providerId)
                         .put("name", model.name)
+                        .put("isFavorite", model.isFavorite)
+                        .put("isManual", model.isManual)
                 )
             }
         })
@@ -165,7 +169,9 @@ class EncryptedProviderSettingsStore(context: Context) {
             UserModel(
                 id = model.getString("id"),
                 providerId = model.getString("providerId"),
-                name = model.getString("name")
+                name = model.getString("name"),
+                isFavorite = model.optBoolean("isFavorite", true),
+                isManual = model.optBoolean("isManual", false)
             )
         }
         return ProviderSettings(

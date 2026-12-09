@@ -29,12 +29,15 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -59,6 +62,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -66,6 +71,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.supervision.assistant.data.ApiProtocol
+import com.supervision.assistant.data.ModelFetchStatus
 import com.supervision.assistant.data.ProviderApiKey
 import com.supervision.assistant.data.ProviderSettings
 import com.supervision.assistant.data.UserModel
@@ -85,7 +91,9 @@ fun SettingsScreen(
     initialTab: Int,
     isLoaded: Boolean,
     canEdit: Boolean,
+    modelFetchStatus: ModelFetchStatus?,
     onTabSelected: (Int) -> Unit,
+    onFetchModels: (String) -> Unit,
     onSettingsChange: (ProviderSettings) -> Unit,
     onSelectSkill: (String) -> Unit
 ) {
@@ -117,7 +125,7 @@ fun SettingsScreen(
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (selectedTab) {
                 0 -> ProviderTab(settings, canEdit, onSettingsChange)
-                1 -> ModelsTab(settings, canEdit, onSettingsChange)
+                1 -> ModelsTab(settings, canEdit, modelFetchStatus, onFetchModels, onSettingsChange)
                 2 -> SkillsScreen(onSelectSkill = onSelectSkill)
                 else -> ToolsTab()
             }
@@ -204,8 +212,8 @@ private fun ProviderTab(
                     canEdit = canEdit,
                     onSelect = {
                         val selectedModel = settings.models.firstOrNull {
-                            it.id == settings.selectedModelId && it.providerId == provider.id
-                        } ?: settings.models.firstOrNull { it.providerId == provider.id }
+                            it.id == settings.selectedModelId && it.providerId == provider.id && it.isFavorite
+                        } ?: settings.models.firstOrNull { it.providerId == provider.id && it.isFavorite }
                         onSettingsChange(
                             settings.copy(
                                 selectedProviderId = provider.id,
@@ -579,6 +587,8 @@ private fun ApiKeyDialog(
 private fun ModelsTab(
     settings: ProviderSettings,
     canEdit: Boolean,
+    fetchStatus: ModelFetchStatus?,
+    onFetchModels: (String) -> Unit,
     onSettingsChange: (ProviderSettings) -> Unit
 ) {
     var filteredProviderId by rememberSaveable {
@@ -589,6 +599,22 @@ private fun ModelsTab(
     val provider = settings.providers.firstOrNull { it.id == filteredProviderId }
         ?: settings.providers.firstOrNull()
     val providerModels = settings.models.filter { it.providerId == provider?.id }
+    val currentFetchStatus = fetchStatus?.takeIf { it.providerId == provider?.id }
+
+    val providerIds = settings.providers.map(UserProvider::id)
+    LaunchedEffect(settings.selectedProviderId, providerIds) {
+        if (filteredProviderId == null || providerIds.none { it == filteredProviderId }) {
+            filteredProviderId = settings.selectedProviderId
+                ?.takeIf { selectedId -> providerIds.any { it == selectedId } }
+                ?: providerIds.firstOrNull()
+        }
+    }
+
+    LaunchedEffect(provider?.id) {
+        if (provider != null && providerModels.none { !it.isManual } && provider.apiKeys.isNotEmpty()) {
+            onFetchModels(provider.id)
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -619,6 +645,7 @@ private fun ModelsTab(
                         FilterChip(
                             selected = option.id == provider?.id,
                             onClick = { filteredProviderId = option.id },
+                            enabled = fetchStatus?.isLoading != true,
                             label = { Text(option.name) },
                             leadingIcon = if (option.id == provider?.id) {
                                 { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
@@ -637,23 +664,91 @@ private fun ModelsTab(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
-                    Button(onClick = { showAddModel = true }, enabled = canEdit, shape = RoundedCornerShape(14.dp)) {
-                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Add model")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(
+                            onClick = { provider?.id?.let(onFetchModels) },
+                            enabled = canEdit && provider?.apiKeys?.isNotEmpty() == true && fetchStatus?.isLoading != true
+                        ) {
+                            if (currentFetchStatus?.isLoading == true) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
+                            }
+                            Spacer(Modifier.width(5.dp))
+                            Text(if (providerModels.any { !it.isManual }) "Refresh" else "Fetch")
+                        }
+                        Button(onClick = { showAddModel = true }, enabled = canEdit, shape = RoundedCornerShape(14.dp)) {
+                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Add ID")
+                        }
                     }
                 }
             }
+            currentFetchStatus?.message?.let { message ->
+                item {
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (currentFetchStatus.isError) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
             if (providerModels.isEmpty()) {
-                item { EmptySettingsCard("No models added", "Add a model ID to use this provider for chat.") }
+                item {
+                    EmptySettingsCard(
+                        title = when {
+                            currentFetchStatus?.isLoading == true -> "Fetching models"
+                            currentFetchStatus?.isError == true -> "Could not load models"
+                            else -> "No models loaded"
+                        },
+                        body = when {
+                            currentFetchStatus?.isLoading == true -> "Reading the model list from ${provider?.name}."
+                            provider?.apiKeys.isNullOrEmpty() -> "Add an API key in the Provider tab, then fetch models."
+                            else -> "Fetch available model IDs or add one manually."
+                        }
+                    )
+                }
             } else {
+                item {
+                    Text(
+                        text = "Mark the models you want in the chat picker.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 items(providerModels, key = UserModel::id) { model ->
                     ModelRow(
                         model = model,
                         selected = settings.selectedModelId == model.id,
                         canEdit = canEdit,
                         onSelect = {
-                            onSettingsChange(settings.copy(selectedProviderId = model.providerId, selectedModelId = model.id))
+                            if (model.isFavorite) {
+                                onSettingsChange(settings.copy(selectedProviderId = model.providerId, selectedModelId = model.id))
+                            }
+                        },
+                        onFavoriteChange = { isFavorite ->
+                            val updatedModels = settings.models.map { current ->
+                                if (current.id == model.id) current.copy(isFavorite = isFavorite) else current
+                            }
+                            val currentSelection = updatedModels.firstOrNull {
+                                it.id == settings.selectedModelId && it.isFavorite
+                            }
+                            val selectedModel = when {
+                                !isFavorite && settings.selectedModelId == model.id ->
+                                    updatedModels.firstOrNull { it.providerId == model.providerId && it.isFavorite }
+                                currentSelection != null -> currentSelection
+                                isFavorite -> updatedModels.firstOrNull { it.id == model.id }
+                                else -> null
+                            }
+                            onSettingsChange(
+                                settings.copy(
+                                    models = updatedModels,
+                                    selectedProviderId = selectedModel?.providerId ?: settings.selectedProviderId,
+                                    selectedModelId = selectedModel?.id
+                                )
+                            )
                         },
                         onDelete = { modelToDelete = model }
                     )
@@ -668,7 +763,13 @@ private fun ModelsTab(
             existingNames = providerModels.map(UserModel::name),
             onDismiss = { showAddModel = false },
             onSave = { modelName ->
-                val model = UserModel(UUID.randomUUID().toString(), provider.id, modelName)
+                val model = UserModel(
+                    id = UUID.randomUUID().toString(),
+                    providerId = provider.id,
+                    name = modelName,
+                    isFavorite = true,
+                    isManual = true
+                )
                 onSettingsChange(
                     settings.copy(
                         models = settings.models + model,
@@ -690,9 +791,9 @@ private fun ModelsTab(
                 TextButton(onClick = {
                     val remaining = settings.models.filterNot { it.id == model.id }
                     val nextModel = if (settings.selectedModelId == model.id) {
-                        remaining.firstOrNull()
+                        remaining.firstOrNull { it.isFavorite }
                     } else {
-                        remaining.firstOrNull { it.id == settings.selectedModelId }
+                        remaining.firstOrNull { it.id == settings.selectedModelId && it.isFavorite }
                     }
                     onSettingsChange(
                         settings.copy(
@@ -715,6 +816,7 @@ private fun ModelRow(
     selected: Boolean,
     canEdit: Boolean,
     onSelect: () -> Unit,
+    onFavoriteChange: (Boolean) -> Unit,
     onDelete: () -> Unit
 ) {
     Surface(
@@ -726,13 +828,26 @@ private fun ModelRow(
             modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            RadioButton(selected = selected, onClick = onSelect, enabled = canEdit)
+            RadioButton(
+                selected = selected,
+                onClick = onSelect,
+                enabled = canEdit && model.isFavorite
+            )
             Text(
                 text = model.name,
                 modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyLarge
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            if (selected) Icon(Icons.Filled.Check, contentDescription = "Selected model")
+            Checkbox(
+                checked = model.isFavorite,
+                onCheckedChange = onFavoriteChange,
+                enabled = canEdit,
+                modifier = Modifier.semantics {
+                    contentDescription = "Show ${model.name} in chat model picker"
+                }
+            )
             IconButton(onClick = onDelete, enabled = canEdit) {
                 Icon(Icons.Filled.DeleteOutline, contentDescription = "Remove ${model.name}")
             }

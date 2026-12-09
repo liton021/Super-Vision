@@ -346,7 +346,7 @@ private fun ModelSheet(
             Spacer(Modifier.height(12.dp))
             if (models.isEmpty()) {
                 Text(
-                    text = "Add a provider and model in Settings to get started.",
+                    text = "Mark a model as a favorite in Settings > Models to show it here.",
                     modifier = Modifier.padding(vertical = 12.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

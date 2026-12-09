@@ -61,7 +61,9 @@ data class UserProvider(
 data class UserModel(
     val id: String,
     val providerId: String,
-    val name: String
+    val name: String,
+    val isFavorite: Boolean = false,
+    val isManual: Boolean = false
 )
 
 data class ProviderSettings(
@@ -81,6 +83,18 @@ data class ModelChoice(
 data class ProviderReply(
     val text: String,
     val apiKeyId: String
+)
+
+data class ProviderModelsReply(
+    val models: List<String>,
+    val apiKeyId: String
+)
+
+data class ModelFetchStatus(
+    val providerId: String,
+    val isLoading: Boolean,
+    val message: String? = null,
+    val isError: Boolean = false
 )
 
 enum class MessageRole {

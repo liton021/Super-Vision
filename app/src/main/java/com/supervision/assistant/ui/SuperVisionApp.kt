@@ -61,8 +61,10 @@ import com.supervision.assistant.data.EncryptedConversationStore
 import com.supervision.assistant.data.EncryptedProviderSettingsStore
 import com.supervision.assistant.data.MessageRole
 import com.supervision.assistant.data.ModelChoice
+import com.supervision.assistant.data.ModelFetchStatus
 import com.supervision.assistant.data.ProviderChatClient
 import com.supervision.assistant.data.ProviderSettings
+import com.supervision.assistant.data.UserModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -106,6 +108,7 @@ fun SuperVisionApp() {
     var canPersistConversationHistory by remember { mutableStateOf(true) }
     var canPersistProviderSettings by remember { mutableStateOf(false) }
     var isProviderSettingsLoaded by remember { mutableStateOf(false) }
+    var modelFetchStatus by remember { mutableStateOf<ModelFetchStatus?>(null) }
 
     val providerSettings by providerSettingsState
 
@@ -177,8 +180,113 @@ fun SuperVisionApp() {
         providerSettingsWrites.trySend(updated)
     }
 
+    fun fetchProviderModels(providerId: String) {
+        if (modelFetchStatus?.isLoading == true) return
+        val settings = providerSettingsState.value
+        val provider = settings.providers.firstOrNull { it.id == providerId } ?: return
+        if (provider.apiKeys.isEmpty()) {
+            modelFetchStatus = ModelFetchStatus(
+                providerId = providerId,
+                isLoading = false,
+                message = "Add an API key for ${provider.name} before fetching models.",
+                isError = true
+            )
+            return
+        }
+
+        modelFetchStatus = ModelFetchStatus(providerId, isLoading = true)
+        coroutineScope.launch {
+            try {
+                val fetched = withContext(Dispatchers.IO) {
+                    ProviderChatClient.fetchModels(provider)
+                }
+                val currentSettings = providerSettingsState.value
+                val currentProvider = currentSettings.providers.firstOrNull { it.id == providerId }
+                if (currentProvider == null || currentProvider.baseUrl != provider.baseUrl ||
+                    currentProvider.protocol != provider.protocol
+                ) {
+                    modelFetchStatus = ModelFetchStatus(
+                        providerId = providerId,
+                        isLoading = false,
+                        message = "Provider settings changed before model loading finished. Fetch again.",
+                        isError = true
+                    )
+                    return@launch
+                }
+                val existingModels = currentSettings.models.filter { it.providerId == providerId }
+                val existingByName = existingModels.associateBy { it.name.trim().lowercase(Locale.ROOT) }
+                val fetchedNames = fetched.models.map(String::trim)
+                    .filter(String::isNotBlank)
+                    .distinctBy { it.lowercase(Locale.ROOT) }
+                val fetchedNameSet = fetchedNames.map { it.lowercase(Locale.ROOT) }.toSet()
+                val fetchedModels = fetchedNames.map { name ->
+                    val existing = existingByName[name.lowercase(Locale.ROOT)]
+                    com.supervision.assistant.data.UserModel(
+                        id = existing?.id ?: UUID.randomUUID().toString(),
+                        providerId = providerId,
+                        name = name,
+                        isFavorite = existing?.isFavorite ?: false,
+                        isManual = false
+                    )
+                }
+                val manualModels = existingModels.filter {
+                    it.isManual && it.name.trim().lowercase(Locale.ROOT) !in fetchedNameSet
+                }
+                val updatedModels = currentSettings.models.filterNot { it.providerId == providerId } +
+                    fetchedModels + manualModels
+                val selectedStillAvailable = updatedModels.firstOrNull {
+                    it.id == currentSettings.selectedModelId && it.isFavorite
+                }
+                val nextSelectedModel = if (currentSettings.selectedProviderId == providerId) {
+                    selectedStillAvailable?.takeIf { it.providerId == providerId }
+                        ?: updatedModels.firstOrNull { it.providerId == providerId && it.isFavorite }
+                } else {
+                    selectedStillAvailable
+                }
+                updateProviderSettings(
+                    currentSettings.copy(
+                        providers = currentSettings.providers.map { savedProvider ->
+                            if (savedProvider.id == providerId) {
+                                savedProvider.copy(
+                                    lastSuccessfulApiKeyId = fetched.apiKeyId.takeIf { keyId ->
+                                        savedProvider.apiKeys.any { it.id == keyId }
+                                    } ?: savedProvider.lastSuccessfulApiKeyId
+                                )
+                            } else {
+                                savedProvider
+                            }
+                        },
+                        models = updatedModels,
+                        selectedProviderId = nextSelectedModel?.providerId
+                            ?: currentSettings.selectedProviderId,
+                        selectedModelId = nextSelectedModel?.id
+                            ?: currentSettings.selectedModelId.takeIf {
+                                currentSettings.selectedProviderId != providerId
+                            }
+                    )
+                )
+                modelFetchStatus = ModelFetchStatus(
+                    providerId = providerId,
+                    isLoading = false,
+                    message = "Loaded ${fetchedModels.size} models. Mark favorites to show them in chat."
+                )
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: Exception) {
+                modelFetchStatus = ModelFetchStatus(
+                    providerId = providerId,
+                    isLoading = false,
+                    message = exception.localizedMessage
+                        ?.takeIf(String::isNotBlank)
+                        ?: "Could not load models. Check the endpoint and API key.",
+                    isError = true
+                )
+            }
+        }
+    }
+
     val availableModels = remember(providerSettings.providers, providerSettings.models) {
-        providerSettings.models.mapNotNull { model ->
+        providerSettings.models.filter { it.isFavorite }.mapNotNull { model ->
             providerSettings.providers.firstOrNull { it.id == model.providerId }?.let { provider ->
                 ModelChoice(
                     providerId = provider.id,
@@ -427,7 +535,9 @@ fun SuperVisionApp() {
                     initialTab = selectedSettingsTab,
                     isLoaded = isProviderSettingsLoaded,
                     canEdit = canPersistProviderSettings && isProviderSettingsLoaded,
+                    modelFetchStatus = modelFetchStatus,
                     onTabSelected = { selectedSettingsTab = it },
+                    onFetchModels = ::fetchProviderModels,
                     onSettingsChange = ::updateProviderSettings,
                     onSelectSkill = { prompt ->
                         if (!isSending) {

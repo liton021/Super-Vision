@@ -45,6 +45,140 @@ object ProviderChatClient {
         )
     }
 
+    fun fetchModels(provider: UserProvider): ProviderModelsReply {
+        if (provider.apiKeys.isEmpty()) throw IOException("Add an API key for ${provider.name} in Settings")
+        val orderedKeys = provider.apiKeys.sortedBy { if (it.id == provider.lastSuccessfulApiKeyId) 0 else 1 }
+        var lastException: Exception? = null
+        for (apiKey in orderedKeys) {
+            try {
+                val models = fetchAllModels(provider, apiKey.value)
+                if (models.isEmpty()) throw IOException("No models were returned by ${provider.name}")
+                return ProviderModelsReply(models, apiKey.id)
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: Exception) {
+                lastException = exception
+            }
+        }
+        val detail = lastException?.localizedMessage?.takeIf(String::isNotBlank)
+            ?: "Check the endpoint and API keys."
+        val sensitiveValues = orderedKeys.map(ProviderApiKey::value) + provider.baseUrl
+        val redactedDetail = sensitiveValues
+            .filter(String::isNotBlank)
+            .fold(detail) { message, value -> message.replace(value, "[redacted]") }
+        throw IOException("Could not load models for ${provider.name}. $redactedDetail", lastException)
+    }
+
+    private fun fetchAllModels(provider: UserProvider, apiKey: String): List<String> {
+        val models = linkedSetOf<String>()
+        val cursors = mutableSetOf<String>()
+        var cursor: String? = null
+        var pageNumber = 0
+        do {
+            if (pageNumber >= MAX_MODEL_PAGES) {
+                throw IOException("The provider returned too many model pages")
+            }
+            val page = requestModelPage(provider, apiKey, cursor)
+            models.addAll(page.models)
+            cursor = page.nextCursor
+            if (cursor != null && !cursors.add(cursor)) {
+                throw IOException("The provider repeated a model pagination cursor")
+            }
+            pageNumber += 1
+        } while (cursor != null)
+        return models.toList()
+    }
+
+    private fun requestModelPage(
+        provider: UserProvider,
+        apiKey: String,
+        cursor: String?
+    ): ModelPage {
+        val endpoint = modelListEndpoint(provider, cursor)
+        val url = URL(endpoint)
+        require(url.protocol.equals("https", ignoreCase = true)) { "Provider endpoints must use HTTPS" }
+        val connection = url.openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "GET"
+            connection.connectTimeout = CONNECT_TIMEOUT_MILLIS
+            connection.readTimeout = READ_TIMEOUT_MILLIS
+            connection.instanceFollowRedirects = false
+            connection.setRequestProperty("Accept", "application/json")
+            setProviderHeaders(connection, provider.protocol, apiKey)
+            val statusCode = connection.responseCode
+            val responseStream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
+            val responseBody = responseStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (statusCode !in 200..299) throw IOException(errorMessage(responseBody, statusCode))
+            return parseModelPage(provider.protocol, responseBody)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun modelListEndpoint(provider: UserProvider, cursor: String?): String {
+        val baseUrl = provider.baseUrl.trim().trimEnd('/')
+        val path = when (provider.protocol) {
+            ApiProtocol.OPENAI_COMPATIBLE, ApiProtocol.ANTHROPIC ->
+                if (baseUrl.endsWith("/models")) baseUrl else "$baseUrl/models"
+            ApiProtocol.GEMINI -> if (baseUrl.endsWith("/models")) baseUrl else "$baseUrl/models"
+        }
+        val builder = Uri.parse(path).buildUpon()
+        when (provider.protocol) {
+            ApiProtocol.OPENAI_COMPATIBLE -> {
+                builder.appendQueryParameter("limit", "100")
+                cursor?.let { builder.appendQueryParameter("after", it) }
+            }
+            ApiProtocol.ANTHROPIC -> {
+                builder.appendQueryParameter("limit", "100")
+                cursor?.let { builder.appendQueryParameter("after_id", it) }
+            }
+            ApiProtocol.GEMINI -> {
+                builder.appendQueryParameter("pageSize", "100")
+                cursor?.let { builder.appendQueryParameter("pageToken", it) }
+            }
+        }
+        return builder.build().toString()
+    }
+
+    private fun parseModelPage(protocol: ApiProtocol, body: String): ModelPage {
+        val response = JSONObject(body)
+        return when (protocol) {
+            ApiProtocol.OPENAI_COMPATIBLE, ApiProtocol.ANTHROPIC -> {
+                val data = response.getJSONArray("data")
+                val models = (0 until data.length()).mapNotNull { index ->
+                    data.getJSONObject(index).optString("id").takeIf(String::isNotBlank)
+                }
+                val hasMore = response.optBoolean("has_more", false)
+                val cursorKey = if (protocol == ApiProtocol.ANTHROPIC) "last_id" else "last_id"
+                val cursor = if (hasMore) {
+                    response.optString(cursorKey).takeIf(String::isNotBlank)
+                        ?: models.lastOrNull()
+                        ?: throw IOException("The provider indicated more models but returned no pagination cursor")
+                } else {
+                    null
+                }
+                ModelPage(models, cursor)
+            }
+            ApiProtocol.GEMINI -> {
+                val data = response.getJSONArray("models")
+                val models = (0 until data.length()).mapNotNull { index ->
+                    val model = data.getJSONObject(index)
+                    val methods = model.optJSONArray("supportedGenerationMethods")
+                    val supportsGeneration = methods == null || (0 until methods.length()).any { methodIndex ->
+                        methods.optString(methodIndex) == "generateContent"
+                    }
+                    if (!supportsGeneration) return@mapNotNull null
+                    model.optString("name")
+                        .takeIf(String::isNotBlank)
+                        ?.substringAfterLast('/')
+                }
+                ModelPage(models, response.optString("nextPageToken").takeIf(String::isNotBlank))
+            }
+        }
+    }
+
+    private data class ModelPage(val models: List<String>, val nextCursor: String?)
+
     private fun request(
         provider: UserProvider,
         apiKey: String,
@@ -219,5 +353,6 @@ object ProviderChatClient {
     private const val READ_TIMEOUT_MILLIS = 90_000
     private const val MAX_RESPONSE_TOKENS = 2048
     private const val MAX_ERROR_MESSAGE_LENGTH = 500
+    private const val MAX_MODEL_PAGES = 100
     private const val ANTHROPIC_API_VERSION = "2023-06-01"
 }
