@@ -1,5 +1,6 @@
 package com.supervision.assistant.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -64,7 +65,10 @@ import com.supervision.assistant.data.ModelChoice
 import com.supervision.assistant.data.ModelFetchStatus
 import com.supervision.assistant.data.ProviderChatClient
 import com.supervision.assistant.data.ProviderSettings
+import com.supervision.assistant.data.SkillRepository
+import com.supervision.assistant.data.SkillToolExecutor
 import com.supervision.assistant.data.UserModel
+import com.supervision.assistant.data.UserSkill
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -89,6 +93,8 @@ fun SuperVisionApp() {
     val legacyApiKeyStore = remember { LegacyEncryptedApiKeyStore(context) }
     val providerSettingsStore = remember { EncryptedProviderSettingsStore(context) }
     val conversationStore = remember { EncryptedConversationStore(context) }
+    val skillRepository = remember { SkillRepository(context) }
+    val skillToolExecutor = remember { SkillToolExecutor(skillRepository) }
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -96,6 +102,7 @@ fun SuperVisionApp() {
     val providerSettingsState = remember { mutableStateOf(ProviderSettings()) }
     val conversationHistoryLoaded = remember { CompletableDeferred<Unit>() }
     val providerSettingsLoaded = remember { CompletableDeferred<Unit>() }
+    val skillLibraryLoaded = remember { CompletableDeferred<Unit>() }
 
     var destination by rememberSaveable { mutableStateOf(AppDestination.ASSISTANT) }
     var selectedSettingsTab by rememberSaveable { mutableStateOf(SETTINGS_PROVIDER_TAB) }
@@ -109,6 +116,9 @@ fun SuperVisionApp() {
     var canPersistProviderSettings by remember { mutableStateOf(false) }
     var isProviderSettingsLoaded by remember { mutableStateOf(false) }
     var modelFetchStatus by remember { mutableStateOf<ModelFetchStatus?>(null) }
+    var skills by remember { mutableStateOf(emptyList<UserSkill>()) }
+    var canPersistSkills by remember { mutableStateOf(false) }
+    var isSkillsLoaded by remember { mutableStateOf(false) }
 
     val providerSettings by providerSettingsState
 
@@ -144,6 +154,21 @@ fun SuperVisionApp() {
                 snackbarHostState.showSnackbar("Provider settings could not be saved")
             }
         }
+    }
+
+    LaunchedEffect(Unit) {
+        val result = try {
+            Result.success(withContext(Dispatchers.IO) { skillRepository.load() })
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            Result.failure(exception)
+        }
+        result.onSuccess { skills = it }
+        canPersistSkills = result.isSuccess
+        isSkillsLoaded = true
+        skillLibraryLoaded.complete(Unit)
+        if (result.isFailure) snackbarHostState.showSnackbar("Saved skills could not be loaded")
     }
 
     LaunchedEffect(Unit) {
@@ -338,6 +363,31 @@ fun SuperVisionApp() {
         }
     }
 
+    fun saveSkill(skill: UserSkill) {
+        if (!isSkillsLoaded || !canPersistSkills || isSending) {
+            coroutineScope.launch { snackbarHostState.showSnackbar("Skills are not ready to edit") }
+            return
+        }
+        coroutineScope.launch {
+            try {
+                skills = withContext(Dispatchers.IO) { skillRepository.saveSkill(skill) }
+            } catch (exception: Exception) {
+                snackbarHostState.showSnackbar(exception.localizedMessage ?: "Skill could not be saved")
+            }
+        }
+    }
+
+    fun deleteSkill(skill: UserSkill) {
+        if (!isSkillsLoaded || !canPersistSkills || isSending) return
+        coroutineScope.launch {
+            try {
+                skills = withContext(Dispatchers.IO) { skillRepository.deleteSkill(skill.id) }
+            } catch (exception: Exception) {
+                snackbarHostState.showSnackbar(exception.localizedMessage ?: "Skill could not be deleted")
+            }
+        }
+    }
+
     fun sendPrompt(prompt: String) {
         val cleanPrompt = prompt.trim()
         if (cleanPrompt.isEmpty() || isSending) return
@@ -349,6 +399,7 @@ fun SuperVisionApp() {
             try {
                 providerSettingsLoaded.await()
                 conversationHistoryLoaded.await()
+                skillLibraryLoaded.await()
                 val settings = providerSettingsState.value
                 val provider = settings.providers.firstOrNull { it.id == settings.selectedProviderId }
                 val model = settings.models.firstOrNull {
@@ -385,7 +436,8 @@ fun SuperVisionApp() {
                         provider = provider,
                         apiKeys = provider.apiKeys,
                         model = model.name,
-                        conversation = requestConversation
+                        conversation = requestConversation,
+                        skillToolExecutor = skillToolExecutor.takeIf { canPersistSkills }
                     )
                 }
                 val withReply = requestConversation + ChatMessage(MessageRole.ASSISTANT, reply.text)
@@ -418,6 +470,7 @@ fun SuperVisionApp() {
                     persistConversation(errorMessages, providerId, model)
                 }
             } finally {
+                skills = skillRepository.current()
                 isSending = false
             }
         }
@@ -465,8 +518,16 @@ fun SuperVisionApp() {
         }
     }
 
+    BackHandler(enabled = drawerState.isOpen) {
+        coroutineScope.launch { drawerState.close() }
+    }
+    BackHandler(enabled = destination == AppDestination.SETTINGS && !drawerState.isOpen) {
+        destination = AppDestination.ASSISTANT
+    }
+
     ModalNavigationDrawer(
         drawerState = drawerState,
+        gesturesEnabled = destination == AppDestination.ASSISTANT,
         drawerContent = {
             HistoryDrawer(
                 conversations = conversations,
@@ -535,6 +596,10 @@ fun SuperVisionApp() {
                     onTabSelected = { selectedSettingsTab = it },
                     onFetchModels = ::fetchProviderModels,
                     onSettingsChange = ::updateProviderSettings,
+                    skills = skills,
+                    canEditSkills = isSkillsLoaded && canPersistSkills && !isSending,
+                    onSaveSkill = ::saveSkill,
+                    onDeleteSkill = ::deleteSkill,
                     onSelectSkill = { prompt ->
                         if (!isSending) {
                             messages = emptyList()
@@ -772,18 +837,6 @@ private fun AppTopBar(
                 overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            FilledTonalIconButton(
-                onClick = onNewChat,
-                enabled = !isSending,
-                modifier = Modifier.size(48.dp),
-                shape = CircleShape
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Add,
-                    contentDescription = "Start a new chat",
-                    modifier = Modifier.size(26.dp)
-                )
-            }
         }
     }
 }

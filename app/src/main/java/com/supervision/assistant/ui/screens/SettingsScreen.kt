@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -76,6 +78,7 @@ import com.supervision.assistant.data.ProviderApiKey
 import com.supervision.assistant.data.ProviderSettings
 import com.supervision.assistant.data.UserModel
 import com.supervision.assistant.data.UserProvider
+import com.supervision.assistant.data.UserSkill
 import java.net.URI
 import java.util.UUID
 
@@ -95,6 +98,10 @@ fun SettingsScreen(
     onTabSelected: (Int) -> Unit,
     onFetchModels: (String) -> Unit,
     onSettingsChange: (ProviderSettings) -> Unit,
+    skills: List<UserSkill>,
+    canEditSkills: Boolean,
+    onSaveSkill: (UserSkill) -> Unit,
+    onDeleteSkill: (UserSkill) -> Unit,
     onSelectSkill: (String) -> Unit
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(initialTab.coerceIn(0, SETTINGS_TABS.lastIndex)) }
@@ -126,7 +133,13 @@ fun SettingsScreen(
             when (selectedTab) {
                 0 -> ProviderTab(settings, canEdit, onSettingsChange)
                 1 -> ModelsTab(settings, canEdit, modelFetchStatus, onFetchModels, onSettingsChange)
-                2 -> SkillsScreen(onSelectSkill = onSelectSkill)
+                2 -> SkillsScreen(
+                    skills = skills,
+                    canEdit = canEditSkills,
+                    onSelectSkill = onSelectSkill,
+                    onSaveSkill = onSaveSkill,
+                    onDeleteSkill = onDeleteSkill
+                )
                 else -> ToolsTab()
             }
             if (!isLoaded) {
@@ -596,9 +609,13 @@ private fun ModelsTab(
     }
     var showAddModel by remember { mutableStateOf(false) }
     var modelToDelete by remember { mutableStateOf<UserModel?>(null) }
+    var modelQuery by rememberSaveable { mutableStateOf("") }
     val provider = settings.providers.firstOrNull { it.id == filteredProviderId }
         ?: settings.providers.firstOrNull()
     val providerModels = settings.models.filter { it.providerId == provider?.id }
+    val visibleModels = providerModels.filter { model ->
+        modelQuery.isBlank() || model.name.contains(modelQuery.trim(), ignoreCase = true)
+    }
     val currentFetchStatus = fetchStatus?.takeIf { it.providerId == provider?.id }
 
     val providerIds = settings.providers.map(UserProvider::id)
@@ -608,6 +625,10 @@ private fun ModelsTab(
                 ?.takeIf { selectedId -> providerIds.any { it == selectedId } }
                 ?: providerIds.firstOrNull()
         }
+    }
+
+    LaunchedEffect(provider?.id) {
+        modelQuery = ""
     }
 
     LaunchedEffect(provider?.id, fetchStatus?.providerId) {
@@ -712,13 +733,35 @@ private fun ModelsTab(
                 }
             } else {
                 item {
+                    OutlinedTextField(
+                        value = modelQuery,
+                        onValueChange = { modelQuery = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Search models") },
+                        placeholder = { Text("Find a model ID to mark") },
+                        leadingIcon = {
+                            Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(20.dp))
+                        },
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                }
+                item {
                     Text(
-                        text = "Mark the models you want in the chat picker.",
+                        text = "Mark the models you want in the chat picker. Showing ${visibleModels.size} of ${providerModels.size}.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                items(providerModels, key = UserModel::id) { model ->
+                if (visibleModels.isEmpty()) {
+                    item {
+                        EmptySettingsCard(
+                            title = "No matching models",
+                            body = "Try a different search for ${provider?.name}."
+                        )
+                    }
+                }
+                items(visibleModels, key = UserModel::id) { model ->
                     ModelRow(
                         model = model,
                         selected = settings.selectedModelId == model.id,
@@ -898,10 +941,17 @@ private fun ToolsTab() {
     ) {
         Text("Tools", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         Text(
-            "No tools configured yet.",
+            "Built-in skill tools are available when your provider and model support function calling.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        Spacer(Modifier.height(12.dp))
+        Text("read_skills", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text("Read saved skill names, descriptions, and content.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("create_skill", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text("Create a skill with all three required fields.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("edit_skill", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text("Edit an existing skill by its ID.", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

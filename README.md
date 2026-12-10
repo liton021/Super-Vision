@@ -13,10 +13,12 @@ Super Vision is a native Android AI assistant built with Kotlin and Jetpack Comp
 - User-managed provider endpoints and model IDs, with multiple encrypted API keys per connection and automatic fallback when a request fails
 - Existing saved provider keys and models migrate into editable user-owned connections
 - Provider settings, API keys, and chat history encrypted at rest with Android Keystore
-- Skills that seed editable prompts for writing, research, planning, explanations, and brainstorming
+- User-managed skills with name, description, and instruction content, including add, edit, and delete controls
+- Assistant tools to read, create, and edit skills on providers that support native function calling
+- Searchable model list for finding and favoriting model IDs
 - Provider requests sent from the device directly to the user-configured endpoint over HTTPS
 
-The skills are prompt starters in this first slice. App integrations and agent tool execution are not implemented yet.
+Skills are reusable prompt instructions stored encrypted on the device. The assistant can read, create, and edit them through native tools when the selected provider and model support function calling; other models continue with ordinary text chat.
 
 ## Build
 
